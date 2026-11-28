@@ -1,0 +1,54 @@
+{"t":"16:12:31.370","src":"hypr","ev":"openwindow","d":"56192e5488b0,1,org.omarchy.agent"}
+{"t":"16:12:31.370","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:31.371","src":"hypr","ev":"changefloatingmode","d":"56192fccdb50,1"}
+{"t":"16:12:31.372","src":"hypr","ev":"changefloatingmode","d":"56192e5488b0,1"}
+{"t":"16:12:31.571","src":"hypr","ev":"movewindow","d":"56192fccdb50,special:minimized"}
+{"t":"16:12:31.654","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:31.758","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:31.821","src":"hypr","ev":"changefloatingmode","d":"56192e5488b0,0"}
+{"t":"16:12:32.182","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:32.717","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:33.677","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:34.637","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:35.597","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:36.557","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:37.517","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:38.477","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:39.437","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:40.397","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:41.361","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:42.321","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:43.281","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:44.241","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:45.201","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:46.162","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:47.122","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:48.082","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:49.042","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:50.002","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:50.962","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:51.922","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:52.882","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:53.842","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:54.802","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:55.762","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"16:12:56.468","src":"click","ctl":"sidebar @116,505"}
+{"t":"16:12:56.481","src":"hypr","ev":"changefloatingmode","d":"56192e5488b0,1"}
+{"t":"16:12:56.492","src":"hypr","ev":"movewindow","d":"56192fccdb50,1"}
+{"t":"16:12:56.492","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"16:12:56.685","src":"hypr","ev":"movewindow","d":"56192e5488b0,special:minimized"}
+{"t":"16:12:56.945","src":"hypr","ev":"changefloatingmode","d":"56192fccdb50,0"}
+{"t":"16:13:01.794","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"16:13:36.445","src":"click","ctl":"bugreport"}
+{"t":"16:13:36.445","src":"click","ctl":"sidebar @71,1705"}
+{"t":"16:13:37.924","src":"click","ctl":"sidebar @60,1707"}
+{"t":"16:13:37.927","src":"hypr","ev":"activewindow","d":""}
+{"t":"16:13:37.927","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"16:13:56.813","src":"click","ctl":"bugreport"}
+{"t":"16:13:56.813","src":"click","ctl":"sidebar @62,1704"}
+{"t":"16:13:58.255","src":"key","ctl":"bugreport.note","key":"<text>","n":4}
+{"t":"16:13:58.622","src":"click","ctl":"sidebar @296,1626"}
+{"t":"16:13:58.624","src":"hypr","ev":"activewindow","d":""}
+{"t":"16:13:58.624","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"16:14:11.947","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"16:14:24.209","src":"click","ctl":"bugreport"}

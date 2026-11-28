@@ -1,0 +1,2 @@
+2026-11-28 16:14:10.000  WARN scene: QML QQuickItem* at qs:///home/jake/.config/omarchy/plugins/jake.notifications/Toast.qml[541:5]: Binding loop detected for property "shown":
+2026-11-28 16:14:18.000  WARN scene: QML Service at file:///home/jake/.config/omarchy/plugins/jake.notifications/Service.qml[23:1]: Binding loop detected for property "placements":
