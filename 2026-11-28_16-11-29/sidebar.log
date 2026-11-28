@@ -1,0 +1,18 @@
+2026-11-28 16:10:55.000  WARN scene: QML ShellIpc at @plugins/bar/Bar.qml[1652:3]: Handler was registered but will not be used because another handler is registered for target omarchy.bar
+2026-11-28 16:10:55.000  WARN qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: Connection already associated with an application ID")
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.sidebar" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/akitaonrails.ai-usagebar/omarchy" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.audio-meter" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.keyboard-light" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/mani4.linear-board/ui" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/mani4.linear-board/logic" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/mani4.linear-board" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/superwhisper-panel" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.clipboard" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.emojis" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.image-picker" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.osd" is outside of the config folder.
+2026-11-28 16:10:55.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.reminders" is outside of the config folder.
+2026-11-28 16:10:57.000  WARN quickshell.qmlscanner: Module path contains invalid characters for a module name:  "/plugins/services/remote-session"
+2026-11-28 16:10:57.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.notifications" is outside of the config folder.
+2026-11-28 16:10:57.000  WARN quickshell.qmlscanner: Module path "/home/jake/.config/omarchy/plugins/jake.polkit" is outside of the config folder.
