@@ -1,0 +1,1 @@
+2026-11-28 16:12:16.000  WARN scene: QML Toast at file:///home/jake/.config/omarchy/plugins/jake.notifications/Service.qml[1651:13]: Binding loop detected for property "targetHeight":
