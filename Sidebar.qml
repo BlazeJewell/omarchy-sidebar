@@ -1151,6 +1151,7 @@ Item {
     // the old detail pages are now sections ("audio" was the sound page)
     function settingsPage(page: string) { if (!root.qsOpen) root.openSettings(""); root.qsSection = page === "audio" ? "sound" : page }
     function searchFor(text: string) { root.enterSearch(); root.query = text }
+    function bugReport() { root.startBugReport("", "key") }
   }
 
   function toggleSearch() { if (root.searching) root.exitSearch(); else root.enterSearch() }
@@ -1383,6 +1384,147 @@ Item {
     displayPoll.running = true
   }
   function closeQuickSettings() { root.qsOpen = false }
+  // sections that show on their own in the panel (opened from the bottom row, not the gear)
+  readonly property bool qsSolo: root.qsSection === "install" || root.qsSection === "bugreport"
+
+  // ---- Report a bug (the bug chip beside the gear, Super+Alt+B) --------------
+  // A rolling log of the last 2 minutes, in memory only: clicks, drags and
+  // scrolls in the sidebar, keys while the sidebar has the keyboard (typed
+  // characters only ever as "<text>") and Hyprland's events. Nothing typed or
+  // clicked in other apps is seen, so nothing of it can be recorded.
+  readonly property int bugWindowMs: 120000
+  property var bugEvents: []          // a plain array changed in place: nothing binds to it
+  function bugLog(src, fields) {
+    var now = Date.now(), list = root.bugEvents
+    var last = list.length ? list[list.length - 1] : null
+    // typing: one entry per field per burst, with a count
+    if (src === "key" && fields.key === "<text>" && last && last.src === "key" && last.key === "<text>" && last.ctl === fields.ctl && now - last.ms < 3000) {
+      last.n = (last.n || 1) + 1
+      last.ms = now
+      return
+    }
+    var e = { ms: now, src: src }
+    for (var k in fields) e[k] = fields[k]
+    list.push(e)
+    root.bugPrune(now)
+  }
+  function bugPrune(now) {
+    var list = root.bugEvents, cut = (now || Date.now()) - root.bugWindowMs, i = 0
+    while (i < list.length && list[i].ms < cut) i++
+    if (i > 0) list.splice(0, i)
+  }
+  Timer { interval: 10000; repeat: true; running: true; onTriggered: root.bugPrune() }
+  // a key pressed in one of the sidebar's own fields (call from Keys.onPressed, without accepting)
+  function bugKey(event, ctl) {
+    var k = event.key, name = ""
+    var named = [[Qt.Key_Escape, "Escape"], [Qt.Key_Return, "Return"], [Qt.Key_Enter, "Enter"], [Qt.Key_Tab, "Tab"], [Qt.Key_Backtab, "Backtab"],
+                 [Qt.Key_Backspace, "Backspace"], [Qt.Key_Delete, "Delete"], [Qt.Key_Up, "Up"], [Qt.Key_Down, "Down"], [Qt.Key_Left, "Left"],
+                 [Qt.Key_Right, "Right"], [Qt.Key_Home, "Home"], [Qt.Key_End, "End"], [Qt.Key_PageUp, "PageUp"], [Qt.Key_PageDown, "PageDown"]]
+    for (var i = 0; i < named.length; i++) if (named[i][0] === k) name = named[i][1]
+    if (k === Qt.Key_Shift || k === Qt.Key_Control || k === Qt.Key_Alt || k === Qt.Key_Meta || k === Qt.Key_Super_L || k === Qt.Key_Super_R) return
+    var mods = []
+    if (event.modifiers & Qt.ControlModifier) mods.push("Ctrl")
+    if (event.modifiers & Qt.AltModifier) mods.push("Alt")
+    if (event.modifiers & Qt.MetaModifier) mods.push("Super")
+    if (!name) {
+      // characters never go in the log; with Ctrl / Alt it's a shortcut, so the letter is named
+      if (mods.length && k >= Qt.Key_A && k <= Qt.Key_Z) name = String.fromCharCode(k)
+      else { root.bugLog("key", { ctl: ctl, key: "<text>" }); return }
+    } else if (event.modifiers & Qt.ShiftModifier) mods.push("Shift")
+    root.bugLog("key", { ctl: ctl, key: mods.length ? mods.join("+") + "+" + name : name })
+  }
+
+  readonly property string bugScript: Qt.resolvedUrl("bugreport.sh").toString().replace("file://", "")
+  readonly property bool bugGithub: root.setting("bottom", "bugGithub") !== false
+  readonly property string bugScope: root.setting("bottom", "bugScope") === "sidebar" ? "sidebar" : "desktop"
+  // phase: "" | "capturing" | "form"; shots: [{ name, ok, w, h, file, why }]
+  readonly property var bugIdle: ({ phase: "", dir: "", stamp: "", shots: [], warnings: 0, problems: [], events: [], state: ({}), monitor: "" })
+  property var bug: bugIdle
+  property string bugNote: ""
+  property bool bugFlash: false
+  Timer { id: bugFlashOff; interval: 150; onTriggered: root.bugFlash = false }
+  function startBugReport(monitorName, how) {
+    if (root.bug.phase === "capturing") return
+    if (root.bug.phase === "form") { root.cancelBugReport(); return }
+    root.bugLog(how === "key" ? "key" : "click", how === "key" ? { ctl: "keybinding", key: "Super+Alt+B" } : { ctl: "bugreport" })
+    // the moment it's pressed: the timeline and the sidebar's state stop here
+    root.bugPrune()
+    root.bug = { phase: "capturing", dir: "", stamp: "", shots: [], warnings: 0, problems: [],
+                 events: root.bugEvents.slice(), state: root.bugState(),
+                 monitor: monitorName || (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "") }
+    root.bugNote = ""
+    root.runBugCapture()
+  }
+  function runBugCapture() {
+    bugCapture.command = ["bash", root.bugScript, "capture", root.bugScope, String(root.sidebarWidth)]
+    bugCapture.running = true
+  }
+  // Try again: the form steps out of the way for a moment so it isn't in the new shots
+  function retryBugCapture() {
+    if (root.bug.phase !== "form") return
+    Quickshell.execDetached(["bash", root.bugScript, "discard", root.bug.dir])
+    root.bug = Object.assign({}, root.bug, { phase: "capturing", dir: "", stamp: "", shots: [], warnings: 0, problems: [] })
+    bugRetryLater.restart()
+  }
+  Timer { id: bugRetryLater; interval: 150; onTriggered: root.runBugCapture() }
+  Process {
+    id: bugCapture
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (root.bug.phase !== "capturing") return
+        var next = Object.assign({}, root.bug, { shots: [], problems: [] })
+        String(text).split("\n").forEach(function(line) {
+          var f = line.split(" ")
+          if (f[0] === "dir") { next.dir = f.slice(1).join(" "); next.stamp = next.dir.split("/").pop() }
+          else if (f[0] === "shot" && f[2] === "ok") next.shots.push({ name: f[1], ok: true, w: Number(f[3]), h: Number(f[4]), file: f.slice(5).join(" ") })
+          else if (f[0] === "shot") next.shots.push({ name: f[1], ok: false, why: f.slice(3).join(" ") })
+          else if (f[0] === "warnings") next.warnings = Number(f[1]) || 0
+          else if (f[0] === "problem") next.problems.push(f.slice(1).join(" "))
+        })
+        if (!next.dir) next.problems.push("the capture didn't run (bugreport.sh failed)")
+        next.phase = "form"
+        root.bug = next
+        root.bugFlash = true
+        bugFlashOff.restart()
+        root.openSettingsOn("bugreport", next.monitor)
+        root.qsTyping = "bugnote"
+      }
+    }
+  }
+  function cancelBugReport() {
+    if (root.bug.dir) Quickshell.execDetached(["bash", root.bugScript, "discard", root.bug.dir])
+    root.bug = root.bugIdle
+    if (root.qsOpen && root.qsSection === "bugreport") root.closeQuickSettings()
+  }
+  // Report: bugreport.sh does the rest on its own (save, copy the path, GitHub, notification)
+  function sendBugReport() {
+    var b = root.bug
+    if (b.phase !== "form" || !b.dir) return
+    var sidebarOnly = root.bugScope === "sidebar"
+    var lines = b.events.filter(function(e) { return !sidebarOnly || e.src !== "hypr" }).slice(-4000).map(function(e) {
+      var o = { t: Qt.formatTime(new Date(e.ms), "hh:mm:ss.zzz") }
+      for (var k in e) if (k !== "ms") o[k] = e[k]
+      return JSON.stringify(o)
+    })
+    var meta = { description: root.bugNote.trim(), github: root.bugGithub, state: b.state }
+    Quickshell.execDetached(["bash", root.bugScript, "save", b.dir, JSON.stringify(meta)].concat(lines))
+    root.bug = root.bugIdle
+    root.closeQuickSettings()
+  }
+  // what the sidebar was showing (for report.md)
+  function bugState() {
+    return {
+      "monitor": Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "",
+      "quick settings": root.qsOpen ? "open on " + root.qsMonitor + (root.qsSection ? " (" + root.qsSection + ")" : "") : "closed",
+      "search": root.searching ? "open (" + root.activeMenu + (root.query ? ", with a query" : "") + ")" : "closed",
+      "overview": root.overviewOpen ? "open" : "closed",
+      "edit sidebar": root.editing ? "open" + (root.editSection ? " (" + root.editSection + ")" : "") : "closed",
+      "calendar": root.calendarOpen ? "open" : "closed",
+      "expanded apps": Object.keys(root.expandedApps).filter(function(k) { return root.expandedApps[k] }),
+      "sections": root.sectionOrder.filter(function(id) { return root.sectionShown(id) }),
+      "pinned": root.pinnedIds.map(function(id) { return typeof id === "object" && id ? String(id.name || id["class"] || "custom") : String(id) })
+    }
+  }
 
   Process {
     id: qsPoll
@@ -1769,6 +1911,8 @@ Item {
   readonly property string qsLive: qsOpen ? qsSection : ""
   onQsLiveChanged: {
     pwSsid = ""
+    // the bug form closed some other way (gear, Esc, another section): its capture is dropped
+    if (qsLive !== "bugreport" && root.bug.phase === "form") root.cancelBugReport()
     if (root.wifiDevice) root.wifiDevice.scannerEnabled = qsLive === "network"
     if (root.btAdapter) root.btAdapter.discovering = qsLive === "bluetooth"
     if (qsLive === "network") dnsProc.running = true
@@ -1907,10 +2051,19 @@ Item {
     target: Hyprland
     function onRawEvent(event) {
       var n = String(event.name)
+      // Report a bug's timeline: what Hyprland did (window titles left out)
+      if (root.bugHyprEvents.indexOf(n) !== -1) {
+        var d = String(event.data || "")
+        if (n === "activewindow") d = d.split(",")[0]
+        else if (n === "openwindow") d = d.split(",").slice(0, 3).join(",")
+        root.bugLog("hypr", { ev: n, d: d })
+      }
       if (n.indexOf("monitoradded") === 0 || n.indexOf("monitorremoved") === 0 || n === "configreloaded") displayRepoll.restart()
       if (n === "configreloaded") { themeProc.running = true; animProc.running = true; wallProc.running = true }
     }
   }
+  readonly property var bugHyprEvents: ["activewindow", "focusedmon", "workspace", "activespecial", "openwindow", "closewindow", "movewindow",
+    "monitoradded", "monitorremoved", "fullscreen", "minimized", "changefloatingmode"]
   readonly property string displayScript: Qt.resolvedUrl("display.sh").toString().replace("file://", "")
 
   // ---- displays: every connected monitor; the controls act on the selected one ----
@@ -2345,7 +2498,7 @@ Item {
     notifications: { show: false, count: 4 },
     search: { show: true, clip: true },
     apps: { running: true, group: true, compact: false, indicator: "bar", icons: false, badges: true, workspace: false, hints: true, hintSymbols: true },
-    bottom: { plugins: true, right: "plugins" },
+    bottom: { plugins: true, right: "plugins", bug: true, bugScope: "desktop", bugGithub: true },
     tray: { show: true, align: "right" },
     general: { background: "solid", autohide: false, autohideMode: "float", autohideEdge: "show", windowRounding: 10, windowBorder: 0, lookScope: "windows" }
   })
@@ -3247,6 +3400,7 @@ Item {
       function wsScroll(e) {
         var cur = win.monitor && win.monitor.activeWorkspace ? win.monitor.activeWorkspace.id : 1
         var next = e.angleDelta.y < 0 ? cur + 1 : cur - 1
+        root.bugLog("scroll", { ctl: "workspaces", dir: e.angleDelta.y < 0 ? "down" : "up" })
         if (next >= 1) win.focusWs(next)
       }
       function wsAt(x, y) {
@@ -3294,6 +3448,101 @@ Item {
           }
         }
       }
+      // ---- Report a bug: what happens in this sidebar, for the 2-minute log ----
+      // Scrolls: one entry once the list settles.
+      Timer { id: bugScrollSections; interval: 400; onTriggered: root.bugLog("scroll", { ctl: "sections", y: Math.round(sideFlick.contentY) }) }
+      Timer { id: bugScrollQs; interval: 400; onTriggered: root.bugLog("scroll", { ctl: "qs" + (root.qsSection ? "." + root.qsSection : ""), y: Math.round(qsFlick.contentY) }) }
+      // Clicks and drags: watched from on top of everything with a passive grab,
+      // so they still reach whatever is underneath.
+      Item {
+        id: bugProbe
+        anchors.fill: parent
+        z: 100000
+        property point from
+        property point last
+        property string fromCtl: ""
+        property int button: 0
+        readonly property point now: bugPoint.point.position
+        onNowChanged: if (bugPoint.active) last = now
+        PointHandler {
+          id: bugPoint
+          acceptedButtons: Qt.AllButtons
+          onActiveChanged: {
+            var p = bugProbe
+            if (active) {
+              p.from = point.position; p.last = point.position
+              p.button = point.pressedButtons
+              p.fromCtl = win.bugDescribe(p.from.x, p.from.y)
+              return
+            }
+            var btn = p.button === Qt.RightButton ? "right" : p.button === Qt.MiddleButton ? "middle" : "left"
+            var dx = p.last.x - p.from.x, dy = p.last.y - p.from.y
+            if (dx * dx + dy * dy > 100) root.bugLog("drag", { ctl: p.fromCtl, to: win.bugDescribe(p.last.x, p.last.y), btn: btn })
+            else root.bugLog("click", btn === "left" ? { ctl: p.fromCtl } : { ctl: p.fromCtl, btn: btn })
+          }
+        }
+      }
+      // A name for what's at (x, y): the section (or quick settings section) and
+      // the words on the control. Never the text of a field, a notification or
+      // the clipboard: those show as <text>.
+      function bugDescribe(x, y) {
+        var item = win.contentItem, path = []
+        for (var depth = 0; depth < 80; depth++) {
+          var kids = item.children, best = null
+          for (var i = kids.length - 1; i >= 0; i--) {
+            var c = kids[i]
+            if (c === bugProbe || !c.visible || c.width <= 0 || c.height <= 0) continue
+            var p = c.mapFromItem(win.contentItem, x, y)
+            if (p.x < 0 || p.y < 0 || p.x > c.width || p.y > c.height) continue
+            if (!best || c.z > best.z) best = c
+          }
+          if (!best) break
+          item = best
+          path.push(best)
+        }
+        var where = "", secret = false
+        for (var j = path.length - 1; j >= 0; j--) {
+          var it = path[j]
+          if ("echoMode" in it && "cursorPosition" in it) secret = true    // a TextInput
+          if (where) continue
+          var ids = [it.sectionId, it.secId, it.fieldId, it.moduleName, it.sid]
+          for (var q = 0; q < ids.length && !where; q++) if (typeof ids[q] === "string" && ids[q]) where = ids[q]
+        }
+        if (qsOverlay.visible && path.indexOf(qsOverlay) !== -1) where = "qs" + (root.qsSection ? "." + root.qsSection : "") + (where && where !== root.qsSection ? "." + where : "")
+        else if (path.indexOf(secBottom) !== -1 && !where) where = "bottom"
+        if (/clip|notif|polkit/i.test(where)) secret = true
+        var label = ""
+        for (var k = path.length - 1; k >= 0 && k >= path.length - 4 && !label; k--) label = win.bugTextIn(path[k], 3)
+        if (secret && label) label = "<text>"
+        var out = [where || "sidebar", label].filter(function(v) { return v }).join(" › ")
+        return out === "sidebar" ? "sidebar @" + Math.round(x) + "," + Math.round(y) : out
+      }
+      function bugTextIn(item, depth) {
+        if (!item || !item.visible) return ""
+        if (typeof item.text === "string" && item.font !== undefined && !("cursorPosition" in item)) {
+          // icon glyphs (private use) out, short and on one line
+          var t = item.text.replace(/[\uE000-\uF8FF]|[\uDB80-\uDBFF][\uDC00-\uDFFF]/g, "").replace(/\s+/g, " ").trim()
+          if (t) return t.length > 40 ? t.slice(0, 39) + "…" : t
+        }
+        if (depth <= 0) return ""
+        var kids = item.children
+        for (var i = 0; i < kids.length; i++) { var r = win.bugTextIn(kids[i], depth - 1); if (r) return r }
+        return ""
+      }
+      // the screenshots were taken: one quick outline around the monitor
+      PanelWindow {
+        screen: win.screen
+        visible: root.bugFlash
+        color: "transparent"
+        anchors { top: true; bottom: true; left: true; right: true }
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "jake-sidebar-bugflash"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        mask: Region {}
+        Rectangle { anchors.fill: parent; color: "transparent"; border.width: 3; border.color: "white" }
+      }
+
       // Drop preview: never takes input, so the drag stays with the sidebar.
       PanelWindow {
         screen: win.screen
@@ -3449,6 +3698,7 @@ Item {
           opacity: overviewWin.p
           focus: true
           Keys.onPressed: function(event) {
+            root.bugKey(event, "overview")
             var n = overviewWin.count, c = overviewWin.cols
             if (event.key === Qt.Key_Escape) { if (overviewWin.query) overviewWin.query = ""; else root.closeOverview() }
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) overviewWin.pickSelected()
@@ -4912,6 +5162,7 @@ Item {
                   font.family: root.fontFamily; font.pixelSize: 11
                   onTextChanged: root.addQuery = text
                   Keys.onPressed: function(event) {
+                    root.bugKey(event, "edit.add")
                     var n = root.addPickable.length
                     if (event.key === Qt.Key_Down) { root.addIndex = n ? (root.addIndex + 1) % n : 0; event.accepted = true }
                     else if (event.key === Qt.Key_Up) { root.addIndex = n ? (root.addIndex - 1 + n) % n : 0; event.accepted = true }
@@ -5421,6 +5672,36 @@ Item {
                 color: root.urgent; font.family: root.fontFamily; font.pixelSize: 10
               }
               Text { visible: !bottomForm.wsMode; Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "The first icon is the sidebar's own: click it for quick settings. To show a plugin's panel in the sidebar instead, add it as a section (+ add section)."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
+              // -- Report a bug (the bug chip after the gear)
+              EdHeading { text: "REPORT A BUG" }
+              OptRow { label: "Show button"; options: parent.parent.onOff; current: root.setting("bottom", "bug") !== false; onPicked: function(v) { root.setSetting("bottom", "bug", v) } }
+              OptRow { label: "Record"; options: [["desktop", "sidebar + desktop"], ["sidebar", "sidebar only"]]; current: root.bugScope; onPicked: function(v) { root.setSetting("bottom", "bugScope", v) } }
+              GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 6
+                rowSpacing: 2
+                Repeater {
+                  model: [
+                    [true, root.bugScope === "sidebar" ? "Screenshot of the sidebar" : "Full monitor screenshots"],
+                    [true, "Clicks & keys in the sidebar"],
+                    [true, "Sidebar state & QML log"],
+                    [root.bugScope !== "sidebar", "Hyprland events"],
+                    [root.bugScope !== "sidebar", "Open windows list"],
+                    [root.bugGithub, "Posted as a GitHub issue"]
+                  ]
+                  delegate: Item {
+                    required property var modelData
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    implicitHeight: 15
+                    Text { width: 14; textFormat: Text.PlainText; text: modelData[0] ? "✓" : "–"; color: modelData[0] ? root.foreground : root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
+                    Text { x: 16; textFormat: Text.PlainText; text: modelData[1]; color: modelData[0] ? root.foreground : root.dim; font.strikeout: !modelData[0]; font.family: root.fontFamily; font.pixelSize: 10 }
+                  }
+                }
+              }
+              OptRow { label: "Post to GitHub"; options: parent.parent.onOff; current: root.bugGithub; onPicked: function(v) { root.setSetting("bottom", "bugGithub", v) } }
+              Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "Reports are saved in ~/.local/state/jake.sidebar/bug-reports. With GitHub on, each one also becomes an issue on the sidebar's repo (screenshots go on its bug-reports branch), so anyone who can see the repo can see them. Typed characters are only ever logged as <text>. Keybinding: Super+Alt+B (hypr/binds.lua)."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
 
             // every section but the app list and the bottom row: its width on the grid
@@ -5572,6 +5853,7 @@ Item {
                 Keys.onReturnPressed: { root.saveProfile(text); text = ""; root.profileNaming = false }
                 Keys.onEnterPressed: { root.saveProfile(text); text = ""; root.profileNaming = false }
                 Keys.onEscapePressed: { text = ""; root.profileNaming = false }
+                Keys.onPressed: function(event) { root.bugKey(event, "edit.profile") }
                 Connections { target: root; function onProfileNamingChanged() { if (root.profileNaming) Qt.callLater(function() { profileInput.forceActiveFocus() }) } }
                 Text { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text; text: "Profile name, then Enter"; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
               }
@@ -5617,6 +5899,7 @@ Item {
         acceptedButtons: Qt.NoButton
         readonly property bool overflowing: contentHeight > height + 1
         onOverflowingChanged: if (!overflowing) contentY = 0
+        onContentYChanged: bugScrollSections.restart()
       }
       // a thin scroll indicator on the edge while it overflows
       Rectangle {
@@ -6063,6 +6346,7 @@ Item {
                 enabled: root.searching && root.searchMonitor === win.monitorName
                 onTextChanged: if (root.query !== text) root.query = text
                 Keys.onPressed: function(event) {
+                  root.bugKey(event, "search")
                   if (event.key === Qt.Key_Down || (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)) || (event.key === Qt.Key_J && (event.modifiers & Qt.ControlModifier))) { root.moveSelection(1); event.accepted = true }
                   else if (event.key === Qt.Key_Up || (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) || (event.key === Qt.Key_K && (event.modifiers & Qt.ControlModifier))) { root.moveSelection(-1); event.accepted = true }
                   else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.activateSearchRow(root.searchRows[root.selectedIndex]); event.accepted = true }
@@ -7065,6 +7349,7 @@ Item {
               Keys.onReturnPressed: fr.saved(text)
               Keys.onEnterPressed: fr.saved(text)
               Keys.onEscapePressed: { text = fr.value; root.qsTyping = "" }
+              Keys.onPressed: function(event) { root.bugKey(event, "qs." + fr.fieldId) }
               onActiveFocusChanged: if (!activeFocus && fr.editing) { text = fr.value; root.qsTyping = "" }
               Text { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text; text: fr.placeholder; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
@@ -7222,15 +7507,15 @@ Item {
               Layout.preferredHeight: 24
               Layout.leftMargin: 2
               radius: 4
-              color: win.qsHere && root.qsSection !== "install" ? root.foreground : "transparent"
+              color: win.qsHere && !root.qsSolo ? root.foreground : "transparent"
               border.width: 1
-              border.color: win.qsHere && root.qsSection !== "install" ? root.foreground : (gearMouse.containsMouse ? root.dim : root.faint)
+              border.color: win.qsHere && !root.qsSolo ? root.foreground : (gearMouse.containsMouse ? root.dim : root.faint)
               // The sidebar's own icon, first among the plugins: a gear cut
               // down the middle with its left half gone (a panel's edge).
               // a settings gear, as bright as the plugin icons beside it
               Shape {
                 id: sideIcon
-                readonly property color tint: win.qsHere && root.qsSection !== "install" ? root.background : root.foreground
+                readonly property color tint: win.qsHere && !root.qsSolo ? root.background : root.foreground
                 anchors.centerIn: parent
                 width: 18; height: 18
                 scale: 0.78
@@ -7243,7 +7528,30 @@ Item {
                 }
               }
               MouseArea { id: gearMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: { if (win.qsHere && root.qsSection === "install") root.qsSection = ""; else root.toggleQuickSettings(win.monitorName) } }
+                onClicked: { if (win.qsHere && root.qsSolo) root.qsSection = ""; else root.toggleQuickSettings(win.monitorName) } }
+            }
+            // Report a bug: the same chip as the gear, filled while its form is open
+            Rectangle {
+              id: bugChip
+              visible: root.setting("bottom", "bug") !== false
+              readonly property bool on: win.qsHere && root.qsSection === "bugreport"
+              Layout.preferredWidth: 24
+              Layout.preferredHeight: 24
+              radius: 4
+              color: on ? root.foreground : "transparent"
+              border.width: 1
+              border.color: on ? root.foreground : (bugMouse.containsMouse ? root.dim : root.faint)
+              Text {
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: ""
+                color: bugChip.on ? root.background : root.foreground
+                font.family: root.fontFamily; font.pixelSize: 13
+              }
+              MouseArea { id: bugMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onEntered: tooltip.show(bugChip, "Report a bug (Super+Alt+B)")
+                onExited: tooltip.hide(bugChip)
+                onClicked: { tooltip.hide(bugChip); root.startBugReport(win.monitorName, "click") } }
             }
             // installing: a pill in the same chip style; it opens the install in the panel
             Rectangle {
@@ -7421,7 +7729,8 @@ Item {
       // -- quick settings: drawn over the sidebar content, just above the bottom row --
       Rectangle {
         id: qsOverlay
-        visible: win.qsHere
+        // (out of the way while Report a bug takes its screenshots again)
+        visible: win.qsHere && !(root.qsSection === "bugreport" && root.bug.phase === "capturing")
         z: 20
         readonly property real bottomY: win.bottomEdgeY
         x: win.panelInnerX
@@ -7443,6 +7752,7 @@ Item {
           clip: true
           contentHeight: settingsPanel.implicitHeight
           interactive: contentHeight > height
+          onContentYChanged: if (win.qsHere) bugScrollQs.restart()
           boundsBehavior: Flickable.StopAtBounds
           ColumnLayout {
             id: settingsPanel
@@ -7552,9 +7862,159 @@ Item {
 
             }
 
+            // Report a bug, on its own: opened from the bug chip once the screenshots are taken
+            ColumnLayout {
+              id: bugForm
+              visible: root.qsSection === "bugreport" && root.bug.phase === "form"
+              Layout.fillWidth: true
+              spacing: 2
+              readonly property var b: root.bug
+              readonly property int failedShots: b.shots.filter(function(s) { return !s.ok }).length
+              SectionHeader {
+                sectionId: "bugreport"
+                opens: true              // its label cancels (nothing else shows with it)
+                onActivated: root.cancelBugReport()
+                icon: ""
+                label: "Report a bug"
+                status: bugForm.b.stamp ? bugForm.b.stamp.split("_")[1].replace(/-/g, ":") : ""
+              }
+              SectionBody {
+                Caption { text: "CAPTURED" }
+                RowLayout {
+                  visible: bugForm.b.shots.length > 0
+                  Layout.fillWidth: true
+                  spacing: 6
+                  Repeater {
+                    model: bugForm.b.shots
+                    Rectangle {
+                      required property var modelData
+                      Layout.fillWidth: true
+                      Layout.preferredWidth: 1
+                      implicitHeight: 52 + 16
+                      radius: 4
+                      color: "transparent"
+                      border.width: 1
+                      border.color: modelData.ok ? root.faint : root.urgent
+                      clip: true
+                      Image {
+                        visible: modelData.ok
+                        x: 1; y: 1; width: parent.width - 2; height: 52
+                        source: modelData.ok ? "file://" + modelData.file : ""
+                        sourceSize.width: 240
+                        fillMode: Image.PreserveAspectCrop
+                        horizontalAlignment: Image.AlignLeft     // the sidebar's side of the screen
+                        verticalAlignment: Image.AlignTop
+                        asynchronous: true
+                        cache: false
+                      }
+                      Rectangle {
+                        visible: !modelData.ok
+                        x: 1; y: 1; width: parent.width - 2; height: 52
+                        color: Qt.rgba(root.urgent.r, root.urgent.g, root.urgent.b, 0.12)
+                      }
+                      RowLayout {
+                        x: 5; y: 53; width: parent.width - 10; height: 15
+                        Text { Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.name; color: modelData.ok ? root.dim : root.urgent; font.family: root.fontFamily; font.pixelSize: 9 }
+                        Text { textFormat: Text.PlainText; text: modelData.ok ? modelData.w + "×" + modelData.h : "✕ failed"; color: modelData.ok ? root.dim : root.urgent; font.family: root.fontFamily; font.pixelSize: 9 }
+                      }
+                    }
+                  }
+                }
+                Text {
+                  visible: bugForm.b.shots.length === 0
+                  Layout.fillWidth: true; textFormat: Text.PlainText
+                  text: "No screenshots"
+                  color: root.urgent; font.family: root.fontFamily; font.pixelSize: 10
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: "Timeline: " + bugForm.b.events.length + (bugForm.b.events.length === 1 ? " event" : " events") + ", 2 min"; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
+                  Text { textFormat: Text.PlainText; text: bugForm.b.warnings + (bugForm.b.warnings === 1 ? " warning" : " warnings"); color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
+                }
+                // something didn't capture: say so, and offer to try again
+                Rectangle {
+                  visible: bugForm.b.problems.length > 0
+                  Layout.fillWidth: true
+                  implicitHeight: bugWarn.implicitHeight + 12
+                  radius: 4
+                  color: Qt.rgba(root.urgent.r, root.urgent.g, root.urgent.b, 0.08)
+                  border.width: 1; border.color: root.urgent
+                  Text {
+                    id: bugWarn
+                    x: 8; y: 6; width: parent.width - 16
+                    wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                    text: (bugForm.failedShots > 0
+                            ? bugForm.failedShots + (bugForm.failedShots === 1 ? " screen didn't capture. " : " screens didn't capture. ")
+                            : bugForm.b.problems[0] + ". ")
+                          + "Try again, or report it anyway: report.md will say what failed."
+                    color: root.urgent; font.family: root.fontFamily; font.pixelSize: 10
+                  }
+                }
+                Caption { text: "WHAT WENT WRONG? (OPTIONAL)" }
+                Rectangle {
+                  Layout.fillWidth: true
+                  Layout.preferredHeight: 28
+                  radius: 4
+                  color: "transparent"
+                  border.width: 1
+                  border.color: bugInput.activeFocus ? root.foreground : root.dim
+                  TextInput {
+                    id: bugInput
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: root.foreground
+                    selectionColor: root.faint
+                    font.family: root.fontFamily; font.pixelSize: 11
+                    clip: true
+                    onTextChanged: root.bugNote = text
+                    onVisibleChanged: if (visible) { text = root.bugNote; Qt.callLater(function() { bugInput.forceActiveFocus() }) }
+                    Keys.onPressed: function(event) { root.bugKey(event, "bugreport.note") }
+                    Keys.onReturnPressed: root.sendBugReport()
+                    Keys.onEnterPressed: root.sendBugReport()
+                    Keys.onEscapePressed: root.cancelBugReport()
+                    Text { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text; text: "Describe what happened"; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
+                  }
+                  MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: function(m) { root.qsTyping = "bugnote"; bugInput.forceActiveFocus(); m.accepted = false } }
+                }
+                Text {
+                  Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                  text: root.bugGithub
+                    ? "Report saves it and posts it as a GitHub issue on the sidebar's repo, screenshots included."
+                    : "Report saves it in ~/.local/state/jake.sidebar/bug-reports."
+                  color: root.dim; font.family: root.fontFamily; font.pixelSize: 9
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 6
+                  Item { Layout.fillWidth: true }
+                  Repeater {
+                    model: bugForm.b.problems.length > 0 ? [["Cancel", "cancel"], ["Try again", "retry"], ["Report", "report"]] : [["Cancel", "cancel"], ["Report", "report"]]
+                    Rectangle {
+                      required property var modelData
+                      readonly property bool primary: modelData[1] === "report"
+                      Layout.preferredHeight: 26
+                      Layout.preferredWidth: bbText.implicitWidth + 24
+                      radius: 4
+                      color: primary ? root.foreground : (bbMouse.containsMouse ? root.faint : "transparent")
+                      border.width: 1; border.color: primary ? root.foreground : root.dim
+                      Text { id: bbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: modelData[0]; color: parent.primary ? root.background : root.foreground; font.family: root.fontFamily; font.pixelSize: 10; font.bold: parent.primary; font.letterSpacing: 0.5 }
+                      MouseArea { id: bbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                          if (modelData[1] === "report") root.sendBugReport()
+                          else if (modelData[1] === "retry") root.retryBugCapture()
+                          else root.cancelBugReport()
+                        } }
+                    }
+                  }
+                }
+              }
+            }
+
             ColumnLayout {
               id: accordion
-              visible: root.qsSection !== "install"
+              visible: !root.qsSolo
               Layout.fillWidth: true
               spacing: 2
 
@@ -7610,6 +8070,7 @@ Item {
                         Keys.onReturnPressed: root.wifiConnectWithPassword(text)
                         Keys.onEnterPressed: root.wifiConnectWithPassword(text)
                         Keys.onEscapePressed: root.pwSsid = ""
+                        Keys.onPressed: function(event) { root.bugKey(event, "qs.network.password") }
                         Text { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text; text: "Password, then Enter"; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
                       }
                     }
@@ -8092,7 +8553,7 @@ Item {
 
             Rectangle {
               id: updBtn
-              visible: root.qsSection !== "install"
+              visible: !root.qsSolo
               readonly property bool ready: Number(root.updateCount) > 0 && !root.updating
               readonly property bool busy: root.updating || root.updateCount === ""
               Layout.fillWidth: true

@@ -10,6 +10,10 @@ o.rebind("SUPER + CTRL + D", "Display settings", "omarchy-shell jake.sidebar set
 o.rebind("SUPER + CTRL + N", "Network settings", "omarchy-shell jake.sidebar settings network")
 o.rebind("SUPER + CTRL + P", "Power settings", "omarchy-shell jake.sidebar settings power")
 
+-- Super+Alt+B: Report a bug (screenshots now, then a short form in the sidebar).
+-- (Super+Shift+B stays Omarchy's browser.)
+o.bind("SUPER + ALT + B", "Report a sidebar bug", "omarchy-shell jake.sidebar bugReport")
+
 -- Let the sidebar know whether Shift is held (it has no keyboard focus of its
 -- own), so Shift+click there tiles an app instead of opening it alone. The
 -- binds pass Shift through untouched and just write a flag file in-process.
