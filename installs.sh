@@ -2,14 +2,18 @@
 # What's installing, for the sidebar's install pill (beside the quick settings gear).
 #   installs.sh status          -> one JSON line: {"active":false,"parked":"0x…|","parkedInput":…} or
 #       {"active":true,"address":"0x…","tool":"pacman|yay|paru","pkgs":[…],
-#        "phase":"…","input":true|false,"hidden":true|false,"log":[…]}
+#        "phase":"…","input":true|false,"hidden":true|false,"log":[…],"task":"…"} or, for
+#       another Omarchy job (update, setup, theme install, …):
+#       {"active":true,"kind":"task","address":"0x…","task":"Update","cmd":"…",
+#        "phase":"running|needs you|done|failed","input":…,"hidden":…,"done":…,"code":N}
 #   installs.sh hide ADDRESS    -> tuck the installer window away (special:jake-install)
 #   installs.sh show ADDRESS    -> bring it back onto the current workspace, focused
 #   installs.sh close ADDRESS   -> close it (when it's finished)
 #   installs.sh check PKG...    -> "ok" if every package is installed, else "fail"
 #
-# Omarchy runs installs in a floating terminal (app id org.omarchy.terminal). It
-# counts as an install once pacman / yay / paru runs in it (so Omarchy's package
+# Omarchy runs installs and its other jobs in a floating terminal (app id
+# org.omarchy.terminal). A job started with Omarchy's logo is reported as a task
+# until pacman / yay / paru runs in it; a terminal counts as an install once pacman / yay / paru runs in it (so Omarchy's package
 # picker stays on screen until you've picked). "input" means one of its processes
 # is waiting to read from the terminal: a sudo password or a [Y/n] question.
 set -u
@@ -24,7 +28,7 @@ case "${1:-status}" in
     [[ -z $terms ]] && { echo '{"active":false}'; exit 0; }
     # pid ppid stat wchan start(epoch-ish via etimes) args
     procs=$(ps -eo pid=,ppid=,stat=,wchan:32=,etimes=,args= 2>/dev/null)
-    parked="" parked_input=false
+    parked="" parked_input=false finished=""
     while read -r addr tpid wsname; do
       # every process under this terminal
       kids=$(awk -v root="$tpid" '
@@ -34,9 +38,48 @@ case "${1:-status}" in
           while (changed) { changed = 0; for (i = 1; i <= NR; i++) if (keep[ppid[i]] && !keep[pid[i]]) { keep[pid[i]] = 1; changed = 1 } }
           for (i = 1; i <= NR; i++) if (keep[pid[i]] && pid[i] != root) print line[i]
         }' <<<"$procs")
+      # the job, when Omarchy started it with its logo (omarchy-launch-floating-
+      # terminal-with-presentation): the command between the logo and the exit code
+      pres=$(awk '/omarchy-show-logo;/ { print; exit }' <<<"$kids")
+      task_cmd="" task=""
+      if [[ -n $pres ]]; then
+        task_cmd=$(sed -E 's/.*omarchy-show-logo; //; s/; code=\$\?.*//' <<<"$pres")
+        first=${task_cmd%% *}; first=${first##*/}; first=${first#omarchy-}
+        rest=""; [[ $task_cmd == *" "* ]] && rest=" ${task_cmd#* }"
+        task=$(sed -E 's/-/ /g' <<<"$first$rest" | tr -d "'\"" | cut -c1-40)
+        task="${task^}"
+      fi
       # the install tool: yay/paru first (they run pacman underneath), else pacman
       tool_line=$(awk '{ for (i = 6; i <= NF; i++) if ($i ~ /(^|\/)(yay|paru)$/) { print; exit } }' <<<"$kids")
       [[ -z $tool_line ]] && tool_line=$(awk '{ for (i = 6; i <= NF; i++) if ($i ~ /(^|\/)pacman$/) { print; exit } }' <<<"$kids")
+      if [[ -z $tool_line && -n $pres ]]; then
+        # Omarchy's own "Done!" / "Failed!" prompt: the job is over (it waits for a key)
+        # (not the job's own bash -c line, which names it too)
+        done_line=$(awk '!/omarchy-show-logo;/ { for (i = 6; i <= NF; i++) if ($i ~ /(^|\/)omarchy-show-done$/) { print $(i + 1); exit } }' <<<"$kids")
+        isdone=false code=0
+        if awk '!/omarchy-show-logo;/ { for (i = 6; i <= NF; i++) if ($i ~ /(^|\/)omarchy-show-done$/) f = 1 } END { exit !f }' <<<"$kids"; then
+          isdone=true; [[ $done_line =~ ^[0-9]+$ ]] && code=$done_line
+        fi
+        input=false
+        if ! $isdone; then
+          awk '$3 ~ /\+/ && $4 ~ /tty|wait_woken/' <<<"$kids" | grep -q . && input=true
+          if ! $input; then
+            while read -r spid; do
+              [[ -z $spid ]] && continue
+              awk -v p="$spid" '$2 == p' <<<"$kids" | grep -q . || input=true
+            done < <(awk '{ for (i = 6; i <= NF; i++) if ($i ~ /(^|\/)sudo$/) { print $1; break } }' <<<"$kids")
+          fi
+        fi
+        phase="running"; $input && phase="needs you"
+        $isdone && { (( code == 0 )) && phase="done" || phase="failed"; }
+        hidden=false; [[ $wsname == "$SPECIAL" ]] && hidden=true
+        out=$(jq -nc --arg a "$addr" --arg t "$task" --arg c "$task_cmd" --arg ph "$phase" --argjson in "$input" --argjson h "$hidden" \
+          --argjson d "$isdone" --argjson code "$code" \
+          '{active: true, kind: "task", address: $a, task: $t, cmd: $c, tool: "omarchy", pkgs: [], log: [], phase: $ph, input: $in, hidden: $h, done: $d, code: $code}')
+        # a finished job waits on its prompt: report one still running before it
+        if $isdone; then [[ -z $finished ]] && finished=$out; continue; fi
+        echo "$out"; exit 0
+      fi
       if [[ -z $tool_line ]]; then
         if [[ $wsname == "$SPECIAL" && -z $parked ]]; then
           parked=$addr
@@ -76,10 +119,11 @@ case "${1:-status}" in
       $input && phase="needs you"
       lines=$(sed -E 's/^\[[^]]*\] \[[^]]*\] //' <<<"$log" | tail -n 6 | jq -Rsc 'split("\n") | map(select(length > 0))')
       hidden=false; [[ $wsname == "$SPECIAL" ]] && hidden=true
-      jq -nc --arg a "$addr" --arg t "$tool" --argjson p "$pkgs" --arg ph "$phase" --argjson in "$input" --argjson h "$hidden" --argjson l "$lines" \
-        '{active: true, address: $a, tool: $t, pkgs: $p, phase: $ph, input: $in, hidden: $h, log: $l}'
+      jq -nc --arg a "$addr" --arg t "$tool" --argjson p "$pkgs" --arg ph "$phase" --argjson in "$input" --argjson h "$hidden" --argjson l "$lines" --arg task "$task" \
+        '{active: true, address: $a, tool: $t, pkgs: $p, phase: $ph, input: $in, hidden: $h, log: $l, task: $task}'
       exit 0
     done <<<"$terms"
+    [[ -n $finished ]] && { echo "$finished"; exit 0; }
     # a window tucked away when it opened, with no install (yet) running in it
     jq -nc --arg p "$parked" --argjson pi "$parked_input" '{active: false, parked: $p, parkedInput: $pi}'
     ;;

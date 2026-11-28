@@ -1489,9 +1489,10 @@ Item {
   }
 
   // ---- installs: the pill beside the gear (installs.sh) ----
-  // Omarchy installs in a floating terminal in the middle of the screen. Once
-  // pacman / yay is running in it, it's tucked away (special:jake-install) and
-  // the pill shows how it's going; a password or [Y/n] question brings it back.
+  // Omarchy installs, updates and runs its other jobs (setup, theme installs,
+  // restarting Wi-Fi, …) in a floating terminal in the middle of the screen.
+  // It's tucked away (special:jake-install) and the pill shows how it's going;
+  // a password, a [Y/n] or any other question brings the window back.
   readonly property string installsScript: Qt.resolvedUrl("installs.sh").toString().replace("file://", "")
   property var install: ({ active: false })
   property var installLast: null        // the last running install, kept to report how it ended
@@ -1501,6 +1502,23 @@ Item {
   property bool installAskSeen: false
   property var installSeen: ({})         // windows an install has run in
   property int installParkedPolls: 0  // brought back by you or a question: don't tuck it away again
+  property var installDoneSeen: ({})     // tasks whose Done / Failed prompt was already handled
+  function installFinish(was, ok) {
+    // an install is checked against pacman; any other job by its exit code
+    if (was && (was.pkgs || []).length > 0 && was.kind !== "task") {
+      installCheck.address = was.address
+      installCheck.pkgs = was.pkgs
+      installCheck.command = ["bash", root.installsScript, "check"].concat(was.pkgs)
+      installCheck.running = true
+      return
+    }
+    root.installResult = { ok: ok, pkgs: [], address: was ? was.address : "", task: was ? (was.task || "") : "" }
+    root.installKeepShown = ""
+    if (ok) {
+      if (was) Quickshell.execDetached(["bash", root.installsScript, "close", was.address])
+      installClear.restart()
+    }
+  }
   readonly property bool installTermOpen: {
     var tl = Hyprland.toplevels.values
     for (var i = 0; i < tl.length; i++) if (tl[i].wayland && String(tl[i].wayland.appId) === "org.omarchy.terminal") return true
@@ -1522,13 +1540,24 @@ Item {
         var v = null
         try { v = JSON.parse(String(text)) } catch (e) { return }
         if (!v) return
+        if (v.active && v.kind === "task" && v.done) {
+          // Omarchy's Done / Failed prompt: the job's over
+          if (root.installDoneSeen[v.address]) return
+          var ds = Object.assign({}, root.installDoneSeen); ds[v.address] = true; root.installDoneSeen = ds
+          var prev = root.installLast
+          root.installLast = null
+          root.install = ({ active: false })
+          root.installFinish(prev && prev.address === v.address && prev.kind !== "task" ? prev : v, v.code === 0)
+          return
+        }
         if (v.active) {
           if (!root.installSeen[v.address]) { var sn = Object.assign({}, root.installSeen); sn[v.address] = true; root.installSeen = sn }
           // tucked away already (as it opened): it counts as handled, so bringing it back sticks
           if (v.hidden && !root.installHandled[v.address]) { var hh = Object.assign({}, root.installHandled); hh[v.address] = true; root.installHandled = hh }
           root.installParkedPolls = 0
-          // a question has to show on two polls in a row (a short network wait looks the same for yay)
-          var asking = v.input && root.installAskSeen
+          // a question has to show on two polls in a row (a short network wait looks the same
+          // for yay); Omarchy's other jobs are asking as soon as they read the terminal
+          var asking = v.input && (root.installAskSeen || v.kind === "task")
           root.installAskSeen = v.input
           v.input = asking
           if (asking) v.phase = "needs you"
@@ -1559,10 +1588,9 @@ Item {
           root.install = v
           if (was) {
             root.installLast = null
-            installCheck.address = was.address
-            installCheck.pkgs = was.pkgs || []
-            installCheck.command = ["bash", root.installsScript, "check"].concat(was.pkgs || [])
-            installCheck.running = true
+            // a job whose window went without its Done prompt (closed, or Ctrl-C): nothing to report
+            if (was.kind === "task") root.installResult = null
+            else root.installFinish(was, true)
           }
         }
       }
@@ -1604,8 +1632,11 @@ Item {
     if (r && r.address) Quickshell.execDetached(["bash", root.installsScript, "close", r.address])
     if (root.qsSection === "install") root.closeQuickSettings()
   }
+  readonly property bool installIsTask: root.install.active ? root.install.kind === "task" : !!(root.installResult && root.installResult.task && !(root.installResult.pkgs || []).length)
   readonly property string installTitle: {
+    var t = root.install.active ? root.install.task : (root.installResult ? root.installResult.task : "")
     var p = root.install.active ? root.install.pkgs : (root.installResult ? root.installResult.pkgs : [])
+    if (t && (!p || !p.length)) return t
     if (!p || !p.length) return root.install.active ? (root.install.tool || "install") : "install"
     return p[0] + (p.length > 1 ? " +" + (p.length - 1) : "")
   }
@@ -7430,8 +7461,10 @@ Item {
                 sectionId: "install"
                 opens: true              // its label closes the panel (nothing else shows with it)
                 onActivated: root.closeQuickSettings()
-                icon: root.install.active ? "\uf019" : (root.installResult && root.installResult.ok ? "\uf00c" : "\uf00d")
-                label: root.install.active ? (root.install.input ? "Installer needs you" : "Installing") : (root.installResult && root.installResult.ok ? "Installed" : "Install failed")
+                icon: root.install.active ? (root.installIsTask ? "\uf120" : "\uf019") : (root.installResult && root.installResult.ok ? "\uf00c" : "\uf00d")
+                label: root.installIsTask
+                  ? (root.install.active ? (root.install.input ? "Needs you" : "Running") : (root.installResult && root.installResult.ok ? "Done" : "Failed"))
+                  : (root.install.active ? (root.install.input ? "Installer needs you" : "Installing") : (root.installResult && root.installResult.ok ? "Installed" : "Install failed"))
                 status: root.install.active ? root.install.phase : ""
               }
               SectionBody {
@@ -7439,7 +7472,7 @@ Item {
                 RowLayout {
                   Layout.fillWidth: true
                   Text { Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight; text: root.installTitle; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11; font.bold: true }
-                  Text { textFormat: Text.PlainText; text: root.install.active ? root.install.tool : (root.installResult && root.installResult.ok ? "done" : "didn't install"); color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
+                  Text { textFormat: Text.PlainText; text: root.install.active ? root.install.tool : (root.installResult && root.installResult.ok ? "done" : (root.installIsTask ? "failed" : "didn't install")); color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
                 }
                 // a moving bar: pacman doesn't say how far along it is anywhere we can read
                 Item {
@@ -7461,7 +7494,8 @@ Item {
                 Text {
                   visible: root.install.active && root.install.input
                   Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                  text: "It's asking for your password or a yes / no. The installer window is back on screen: answer it there."
+                  text: root.installIsTask ? "It's asking you something. Its window is back on screen: answer it there."
+                    : "It's asking for your password or a yes / no. The installer window is back on screen: answer it there."
                   color: root.foreground; font.family: root.fontFamily; font.pixelSize: 10
                 }
                 Caption { text: "PACKAGES"; visible: (root.install.active ? root.install.pkgs : (root.installResult ? root.installResult.pkgs : [])).length > 0 }

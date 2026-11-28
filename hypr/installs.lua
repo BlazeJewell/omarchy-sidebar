@@ -1,10 +1,11 @@
--- Installs out of sight, for the jake.sidebar plugin.
+-- Installs and Omarchy's other tasks out of sight, for the jake.sidebar plugin.
 --
--- Omarchy runs installs in a floating terminal in the middle of the screen
--- (app id org.omarchy.terminal). When the command it was started with is an
--- install, the window goes straight to special:jake-install as it opens, before
--- it's drawn, and the sidebar's install pill (beside the gear) shows how it's
--- going. Omarchy's package pickers (omarchy-pkg-install / -aur-install) stay on
+-- Omarchy runs installs, updates and its other jobs (setup, theme installs,
+-- restarting Wi-Fi, …) in a floating terminal in the middle of the screen (app
+-- id org.omarchy.terminal, started through omarchy-show-logo). When the command
+-- it was started with is one of those, the window goes straight to
+-- special:jake-install as it opens, before it's drawn, and the sidebar's install
+-- pill (beside the gear) shows how it's going. Omarchy's package pickers (omarchy-pkg-install / -aur-install) stay on
 -- screen: you choose in them; the sidebar tucks them away once pacman starts.
 -- If a tucked-away window asks for something (a password, a [Y/n]) or no install
 -- starts in it, the sidebar brings it back (installs.sh / Sidebar.qml).
@@ -25,7 +26,9 @@ local function is_install(cmd)
   if cmd:find("omarchy%-pkg%-install") or cmd:find("omarchy%-pkg%-aur%-install") or cmd:find("omarchy%-pkg%-remove") then
     return false
   end
-  return cmd:find("omarchy%-pkg%-add") ~= nil
+  -- every job Omarchy runs through its floating terminal starts with the logo
+  return cmd:find("omarchy%-show%-logo") ~= nil
+      or cmd:find("omarchy%-pkg%-add") ~= nil
       or cmd:find("omarchy%-pkg%-aur%-add") ~= nil
       or cmd:find("omarchy%-install%-") ~= nil
       or cmd:find("pacman %-S") ~= nil
