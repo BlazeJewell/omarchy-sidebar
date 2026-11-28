@@ -163,6 +163,14 @@ re-adding the plugin sets it up again. The Hyprland line skips itself if the plu
 folder is removed, and `hypr/` only loads while the sidebar is the bar in use, so
 disabling it gives Super+Space and the rest back to Omarchy.
 
+Omarchy's pop-ups are drawn at the bottom of the sidebar instead of the middle
+of a dimmed screen: the password prompt (polkit), clipboard history, emoji
+picker, image picker (themes, wallpapers), reminder setup and the volume /
+brightness OSD. Each is a clone of the Omarchy plugin in its own folder, linked
+in as `jake.<name>` with the original turned off; changes are marked
+`jake.sidebar:`. Without a sidebar on the left they sit where Omarchy puts them.
+To put one back: `omarchy plugin disable jake.<name> && omarchy plugin enable omarchy.<name>`.
+
 Either way the sidebar starts with its default layout: the standard sections, and
 the apps pinned in your Omarchy dock (Omarchy's defaults if you never changed
 them) until you pin or unpin something in the sidebar. Your layout is your own;

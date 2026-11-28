@@ -18,6 +18,18 @@ link_notifications() {
   omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
   for _ in $(seq 40); do omarchy-plugin-list --json 2>/dev/null | jq -e 'any(.[]; .id == "jake.notifications")' >/dev/null && break; sleep 0.05; done
   omarchy plugin enable jake.notifications >/dev/null 2>&1 || true
+  # Omarchy's pop-ups, drawn at the bottom of the sidebar (jake.<name>);
+  # only linked the first time, so turning one back off afterwards sticks
+  local name l
+  for name in polkit clipboard emojis image-picker reminders osd; do
+    l="$HOME/.config/omarchy/plugins/jake.$name"
+    [[ -e $l || -L $l ]] && continue
+    ln -sfn "$DEST/$name" "$l"
+    omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+    for _ in $(seq 40); do omarchy-plugin-list --json 2>/dev/null | jq -e --arg id "jake.$name" 'any(.[]; .id == $id)' >/dev/null && break; sleep 0.05; done
+    omarchy plugin disable "omarchy.$name" >/dev/null 2>&1 || true
+    omarchy plugin enable "jake.$name" >/dev/null 2>&1 || true
+  done
 }
 cd "$DEST"
 case "${1:-}" in

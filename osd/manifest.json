@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "jake.osd",
+  "name": "My OSD",
+  "version": "1.0.0",
+  "description": "Quickshell volume, brightness, and status overlays. Drawn at the bottom of the sidebar.",
+  "kinds": [
+    "panel"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "panel": "Osd.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.osd"
+  }
+}

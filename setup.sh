@@ -7,7 +7,8 @@
 #
 # Once per install: turn off Omarchy's dock (the sidebar lists apps itself)
 # and dock notifications top-left against the sidebar (notifications/, linked
-# in as its own plugin, jake.notifications). "Once" is remembered by
+# in as its own plugin, jake.notifications), and Omarchy's pop-ups likewise
+# (polkit/, clipboard/, emojis/, image-picker/, reminders/, osd/). "Once" is remembered by
 # .setup-done in this folder: it survives `omarchy plugin update`, so turning
 # the dock back on afterwards sticks, and goes away with the folder, so
 # removing and re-adding the plugin sets it up again.
@@ -39,6 +40,22 @@ if [[ -L $link || ! -e $link ]]; then
   done
   omarchy plugin enable jake.notifications >/dev/null 2>&1 || true
 fi
+
+# Omarchy's pop-ups are drawn at the bottom of the sidebar too: each folder is
+# a clone of the Omarchy plugin, linked in as jake.<name>. The original goes off
+# first (only one polkit agent can be registered, and the osd IPC is shared).
+for name in polkit clipboard emojis image-picker reminders osd; do
+  link="$HOME/.config/omarchy/plugins/jake.$name"
+  [[ -L $link || ! -e $link ]] || continue
+  ln -sfn "$here/$name" "$link"
+  omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+  for _ in $(seq 40); do
+    omarchy-plugin-list --json 2>/dev/null | jq -e --arg id "jake.$name" 'any(.[]; .id == $id)' >/dev/null && break
+    sleep 0.05
+  done
+  omarchy plugin disable "omarchy.$name" >/dev/null 2>&1 || true
+  omarchy plugin enable "jake.$name" >/dev/null 2>&1 || true
+done
 
 # the audio meter (audio-meter/) is linked in so it can be added as a section;
 # it isn't turned on here

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "jake.polkit",
+  "name": "My Polkit Agent",
+  "version": "1.0.0",
+  "author": "Omarchy",
+  "description": "Password prompt for privileged actions, drawn inside the sidebar.",
+  "omarchy": {
+    "capabilities": [
+      "authentication"
+    ],
+    "clonedFrom": "omarchy.polkit"
+  },
+  "kinds": [
+    "service"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "PolkitAgent.qml"
+  }
+}
