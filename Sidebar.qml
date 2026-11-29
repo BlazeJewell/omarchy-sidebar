@@ -1165,6 +1165,19 @@ Item {
     root.closeDockedPanel()
     root.searching = true
   }
+  // Another window was clicked while one of win's fields had the keyboard: give
+  // it up. Search and the Wi-Fi password close (as Esc would), a quick settings
+  // field reverts its edit, and the bug note and the editor's fields keep their
+  // text for when the sidebar is clicked again.
+  signal typingAbandoned()
+  function clickAway(win) {
+    var field = win.kbWant
+    root.bugLog("clickaway", { ctl: field })
+    if (field === "search") root.exitSearch("click away")
+    else if (field === "qs.network.password") root.pwSsid = ""
+    else if (field.indexOf("qs.") === 0 && field !== "qs.bugnote") root.typingAbandoned()
+    win.kbReleased = win.kbWant !== ""
+  }
   function exitSearch(why) {
     root.searching = false
     root.query = ""
@@ -3115,9 +3128,29 @@ Item {
         if (win.trayHere) root.closeTrayMenu()
       }
       WlrLayershell.layer: win.lifted ? WlrLayer.Overlay : WlrLayer.Top
-      WlrLayershell.keyboardFocus: (root.searching && root.searchMonitor === win.monitorName) || (win.qsHere && (root.pwSsid !== "" || root.qsTyping !== ""))
-                                   || (win.editHere && (root.addOpen || root.profileNaming))
-        ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+      // Which field wants the keyboard ("" for none). Exclusive keeps every key in
+      // the field, but it also stops Hyprland handing the keyboard to a window that
+      // gets clicked, so a click away (see onRawEvent below) lets go of it.
+      readonly property string kbWant: (root.searching && root.searchMonitor === win.monitorName) ? "search"
+        : (win.qsHere && root.pwSsid !== "") ? "qs.network.password"
+        : (win.qsHere && root.qsTyping !== "") ? "qs." + root.qsTyping
+        : (win.editHere && root.addOpen) ? "edit.add"
+        : (win.editHere && root.profileNaming) ? "edit.profile" : ""
+      // set by a click away; cleared by a press back in the sidebar or a new field taking over
+      property bool kbReleased: false
+      onKbWantChanged: kbReleased = false
+      WlrLayershell.keyboardFocus: win.kbWant !== "" && !win.kbReleased ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+      // A window became active while the pointer was off the sidebar: it was clicked
+      // (or switched to). Clicks on the sidebar itself also make Hyprland re-announce
+      // the active window, but the pointer is over the sidebar then.
+      Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+          if (String(event.name) !== "activewindow" || win.kbWant === "" || win.kbReleased || sideHover.hovered) return
+          if (String(event.data || "").split(",")[0] === "") return   // a layer (no window) took focus
+          root.clickAway(win)
+        }
+      }
       anchors { top: true; bottom: true; left: true }
       implicitWidth: root.sidebarWidth
       // auto-hide "push": windows make room while it's out; "float": it goes over them
@@ -3470,6 +3503,7 @@ Item {
           onActiveChanged: {
             var p = bugProbe
             if (active) {
+              win.kbReleased = false   // back in the sidebar: a field here may take the keyboard again
               p.from = point.position; p.last = point.position
               p.button = point.pressedButtons
               p.fromCtl = win.bugDescribe(p.from.x, p.from.y)
@@ -7351,6 +7385,7 @@ Item {
               Keys.onEscapePressed: { text = fr.value; root.qsTyping = "" }
               Keys.onPressed: function(event) { root.bugKey(event, "qs." + fr.fieldId) }
               onActiveFocusChanged: if (!activeFocus && fr.editing) { text = fr.value; root.qsTyping = "" }
+              Connections { target: root; function onTypingAbandoned() { if (fr.editing) { frInput.text = fr.value; root.qsTyping = "" } } }
               Text { anchors.verticalCenter: parent.verticalCenter; visible: !parent.text; text: fr.placeholder; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
             MouseArea {
