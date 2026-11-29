@@ -1,0 +1,11 @@
+{"t":"21:11:06.019","src":"click","ctl":"sidebar @156,297"}
+{"t":"21:11:07.853","src":"key","ctl":"search","key":"<text>","n":3}
+{"t":"21:11:10.402","src":"click","ctl":"sidebar @180,271"}
+{"t":"21:11:10.609","src":"click","ctl":"sidebar @180,271"}
+{"t":"21:11:10.821","src":"click","ctl":"sidebar @180,271"}
+{"t":"21:11:11.059","src":"click","ctl":"sidebar @181,284"}
+{"t":"21:11:11.257","src":"click","ctl":"sidebar @182,285"}
+{"t":"21:11:11.503","src":"click","ctl":"sidebar @182,285"}
+{"t":"21:11:11.543","src":"key","ctl":"search","key":"Backspace"}
+{"t":"21:11:12.007","src":"key","ctl":"search","key":"Backspace"}
+{"t":"21:11:13.089","src":"click","ctl":"bugreport"}
