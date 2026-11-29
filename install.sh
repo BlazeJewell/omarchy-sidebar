@@ -19,7 +19,6 @@ set -euo pipefail
 
 REPO_URL="${JAKE_SIDEBAR_REPO:-https://github.com/BlazeJewell/omarchy-sidebar.git}"
 DEST="$HOME/.config/omarchy/plugins/jake.sidebar"
-HYPR="$HOME/.config/hypr"
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 need() { command -v "$1" >/dev/null || { echo "Missing $1 — is this an Omarchy machine?" >&2; exit 1; }; }

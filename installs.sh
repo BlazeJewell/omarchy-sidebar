@@ -55,10 +55,11 @@ case "${1:-status}" in
       if [[ -z $tool_line && -n $pres ]]; then
         # Omarchy's own "Done!" / "Failed!" prompt: the job is over (it waits for a key)
         # (not the job's own bash -c line, which names it too)
-        done_line=$(awk '!/omarchy-show-logo;/ { for (i = 6; i <= NF; i++) if ($i ~ /(^|\/)omarchy-show-done$/) { print $(i + 1); exit } }' <<<"$kids")
+        # prints "done <exit code>" (the code may be missing)
+        done_line=$(awk '!/omarchy-show-logo;/ { for (i = 6; i <= NF; i++) if ($i ~ /(^|\/)omarchy-show-done$/) { print "done", $(i + 1); exit } }' <<<"$kids")
         isdone=false code=0
-        if awk '!/omarchy-show-logo;/ { for (i = 6; i <= NF; i++) if ($i ~ /(^|\/)omarchy-show-done$/) f = 1 } END { exit !f }' <<<"$kids"; then
-          isdone=true; [[ $done_line =~ ^[0-9]+$ ]] && code=$done_line
+        if [[ -n $done_line ]]; then
+          isdone=true; [[ ${done_line#done } =~ ^[0-9]+$ ]] && code=${done_line#done }
         fi
         input=false
         if ! $isdone; then

@@ -4,7 +4,6 @@
 #   ./uninstall.sh --purge    also delete them
 set -uo pipefail
 DEST="$HOME/.config/omarchy/plugins/jake.sidebar"
-HYPR="$HOME/.config/hypr"
 omarchy bar reset
 omarchy plugin enable omarchy.dock >/dev/null 2>&1 || true
 omarchy plugin disable jake.notifications >/dev/null 2>&1 || true

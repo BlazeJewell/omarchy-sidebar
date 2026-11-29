@@ -31,7 +31,7 @@ Item {
   // Hyprland side (Super+Space, one app at a time, animations) if it isn't yet,
   // and on first install turns off Omarchy's dock and docks notifications
   // top-left. Does nothing once that's done.
-  Component.onCompleted: Quickshell.execDetached(["bash", Qt.resolvedUrl("setup.sh").toString().replace("file://", "")])
+  Component.onCompleted: Quickshell.execDetached(["bash", root.scriptPath("setup.sh")])
 
   // ---- injected by the omarchy-shell host -------------------------------
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
@@ -112,7 +112,7 @@ Item {
   }
   function writePlaces(next) {
     root.pluginPlaces = next
-    Quickshell.execDetached(["bash", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", JSON.stringify(next, null, 2), root.placesPath])
+    root.writeFile(root.placesPath, JSON.stringify(next, null, 2))
   }
   // Plugin widgets / tray icons hidden from the sidebar ("tray:<id>" for tray
   // icons), kept in ~/.config/omarchy/sidebar-hidden.json (not shell.json).
@@ -133,7 +133,7 @@ Item {
     var list = root.hiddenNow.filter(function(x) { return x !== id })
     if (hide) list.push(id)
     root.pendingHidden = list
-    Quickshell.execDetached(["bash", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", JSON.stringify(list), root.hiddenPath])
+    root.writeFile(root.hiddenPath, JSON.stringify(list))
   }
   function trayLabel(t) { return String(t.tooltipTitle || t.title || t.id || "Tray icon") }
   readonly property var trayItemsShown: SystemTray.items.values.filter(function(t) { return !root.isHidden("tray:" + t.id) })
@@ -175,6 +175,9 @@ Item {
   property bool debugBarGeometry: false
 
   function run(command) { Quickshell.execDetached(["bash", "-c", String(command || "")]) }
+  // a file beside this one (the helper scripts), as a plain path
+  function scriptPath(name) { return Qt.resolvedUrl(name).toString().replace("file://", "") }
+  function writeFile(path, text) { Quickshell.execDetached(["bash", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", String(text), String(path)]) }
   function cycleBackground() {}
 
   // ---- popout coordination + panel summoning (Super+Ctrl+A etc.) ---------
@@ -242,17 +245,24 @@ Item {
   // The object handed to hosted Omarchy widgets as their `bar`. They are drawn
   // icon-only (vertical mode) at the normal 28px, while their popups are told
   // the strip is as wide as the sidebar so they open beside it.
-  QtObject {
-    id: widgetBar
+  //   widgetBar  the bottom row's widgets
+  //   statusBar  the same, but horizontal: for the status row under the clock
+  //              (indicators, update available, keyboard layout), which lays
+  //              out like the top bar's
+  //   embedBar   widgets living in a section: their panel never takes part in
+  //              the one-popup-at-a-time juggling (popouts: false)
+  readonly property var hostLayoutConfig: ({ left: [], centerBegin: [], center: [], centerEnd: [], right: root.widgetIds.map(function(id) { return { id: id } }), tray: [] })
+  component HostBar: QtObject {
+    property string position: "left"
+    property bool vertical: true
+    property bool popouts: true
     readonly property var shell: root.shell
     readonly property color foreground: root.foreground
     readonly property color barForeground: root.barForeground
     readonly property color background: root.background
     readonly property color urgent: root.urgent
     readonly property string fontFamily: root.fontFamily
-    readonly property string position: "left"
-    readonly property bool vertical: true
-    readonly property int barSize: Style.bar.sizeVertical
+    readonly property int barSize: vertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal
     readonly property int sizeHorizontal: Style.bar.sizeHorizontal
     readonly property int iconSlot: Style.bar.iconSlot
     readonly property int statusSlot: Style.bar.statusSlot
@@ -270,88 +280,36 @@ Item {
     readonly property bool microphoneLive: false
     readonly property bool microphoneInUse: false
     readonly property int pendingUpdates: 0
-    readonly property var layoutConfig: ({ left: [], centerBegin: [], center: [], centerEnd: [], right: root.widgetIds.map(function(id) { return { id: id } }), tray: [] })
-    readonly property var activePopout: root.activePopout
-    readonly property var clickTargets: root.clickTargets
+    readonly property var layoutConfig: root.hostLayoutConfig
+    readonly property var activePopout: popouts ? root.activePopout : null
+    readonly property var clickTargets: popouts ? root.clickTargets : []
 
     function barSizeFor(screenName) { return root.sidebarWidth }
     function run(command) { root.run(command) }
-    function requestPopout(owner) { root.requestPopout(owner); Qt.callLater(root.dockOpenPanel); dockRetry.restart() }
-    function releasePopout(owner) { root.releasePopout(owner) }
+    function requestPopout(owner) { if (!popouts) return; root.requestPopout(owner); Qt.callLater(root.dockOpenPanel); dockRetry.restart() }
+    function releasePopout(owner) { if (popouts) root.releasePopout(owner) }
     function notePopoutCard(card) {}
     function popoutCardFor(owner) { return null }
     function switchPanelFrom(owner, direction) { return false }
-    function moduleWidgets(id) { return root.moduleWidgets(id) }
+    function moduleWidgets(id) { return popouts ? root.moduleWidgets(id) : [] }
     function registerClickTarget(target) {
-      if (target && root.clickTargets.indexOf(target) === -1) root.clickTargets = root.clickTargets.concat([target])
+      if (popouts && target && root.clickTargets.indexOf(target) === -1) root.clickTargets = root.clickTargets.concat([target])
     }
     function unregisterClickTarget(target) {
-      root.clickTargets = root.clickTargets.filter(function(t) { return t !== target })
+      if (popouts) root.clickTargets = root.clickTargets.filter(function(t) { return t !== target })
     }
     function targetBelongsToWindow(target, window) {
+      if (!popouts) return false
       var w = target && target.QsWindow ? target.QsWindow.window : null
       return !!w && !!window && (w === window || w.screen === window.screen)
     }
     function setCenterHoverRevealSuppressed(value) {}
-    function showTooltip(target, text) { tooltip.show(target, text) }
-    function hideTooltip(target) { tooltip.hide(target) }
+    function showTooltip(target, text) { if (popouts) tooltip.show(target, text) }
+    function hideTooltip(target) { if (popouts) tooltip.hide(target) }
   }
-  // The same, but horizontal: for the status row under the clock (indicators,
-  // update available, keyboard layout), which lays out like the top bar's.
-  QtObject {
-    id: statusBar
-    readonly property var shell: root.shell
-    readonly property color foreground: root.foreground
-    readonly property color barForeground: root.barForeground
-    readonly property color background: root.background
-    readonly property color urgent: root.urgent
-    readonly property string fontFamily: root.fontFamily
-    readonly property string position: "top"
-    readonly property bool vertical: false
-    readonly property int barSize: Style.bar.sizeHorizontal
-    readonly property int sizeHorizontal: Style.bar.sizeHorizontal
-    readonly property int iconSlot: Style.bar.iconSlot
-    readonly property int statusSlot: Style.bar.statusSlot
-    readonly property int iconSize: Style.bar.iconSize
-    readonly property int iconCanvas: Style.bar.iconCanvas
-    readonly property int iconFont: Style.bar.iconFont
-    readonly property bool transparent: false
-    readonly property bool barHidden: false
-    readonly property bool foregroundAnimationEnabled: true
-    readonly property bool centerSectionRevealHeld: false
-    readonly property bool centerHoverRevealSuppressed: false
-    readonly property bool traySectionDragActive: false
-    readonly property bool traySectionPopoutOpen: false
-    readonly property bool microphoneMuted: false
-    readonly property bool microphoneLive: false
-    readonly property bool microphoneInUse: false
-    readonly property int pendingUpdates: 0
-    readonly property var layoutConfig: ({ left: [], centerBegin: [], center: [], centerEnd: [], right: root.widgetIds.map(function(id) { return { id: id } }), tray: [] })
-    readonly property var activePopout: root.activePopout
-    readonly property var clickTargets: root.clickTargets
-
-    function barSizeFor(screenName) { return root.sidebarWidth }
-    function run(command) { root.run(command) }
-    function requestPopout(owner) { root.requestPopout(owner); Qt.callLater(root.dockOpenPanel); dockRetry.restart() }
-    function releasePopout(owner) { root.releasePopout(owner) }
-    function notePopoutCard(card) {}
-    function popoutCardFor(owner) { return null }
-    function switchPanelFrom(owner, direction) { return false }
-    function moduleWidgets(id) { return root.moduleWidgets(id) }
-    function registerClickTarget(target) {
-      if (target && root.clickTargets.indexOf(target) === -1) root.clickTargets = root.clickTargets.concat([target])
-    }
-    function unregisterClickTarget(target) {
-      root.clickTargets = root.clickTargets.filter(function(t) { return t !== target })
-    }
-    function targetBelongsToWindow(target, window) {
-      var w = target && target.QsWindow ? target.QsWindow.window : null
-      return !!w && !!window && (w === window || w.screen === window.screen)
-    }
-    function setCenterHoverRevealSuppressed(value) {}
-    function showTooltip(target, text) { tooltip.show(target, text) }
-    function hideTooltip(target) { tooltip.hide(target) }
-  }
+  HostBar { id: widgetBar }
+  HostBar { id: statusBar; position: "top"; vertical: false }
+  HostBar { id: embedBar; popouts: false }
   // ---- status row, calendar and battery (what the stock top bar shows) ---------
   readonly property var statusIds: ["omarchy.indicators", "omarchy.system-update", "omarchy.keyboard-layout"]
   // each one can be turned off in the Status settings
@@ -435,8 +393,6 @@ Item {
   property real gpuTemp: 0
   property real rxRate: 0
   property real txRate: 0
-  property var rxHistory: []
-  property var txHistory: []
   property var _lastCpu: null
   property var _lastNet: null
 
@@ -462,8 +418,6 @@ Item {
           var dt = (now - _lastNet.t) / 1000
           rxRate = Math.max(0, (rx - _lastNet.rx) / dt)
           txRate = Math.max(0, (tx - _lastNet.tx) / dt)
-          rxHistory = rxHistory.concat([rxRate]).slice(-24)
-          txHistory = txHistory.concat([txRate]).slice(-24)
         }
         _lastNet = { t: now, rx: rx, tx: tx }
       }
@@ -575,7 +529,7 @@ Item {
   FileView { id: fvGpuTemp; path: root.gpuTempFile; blockLoading: true; printErrors: false }
   Process {
     running: true
-    command: ["sh", Qt.resolvedUrl("gpu.sh").toString().replace("file://", ""), "find"]
+    command: ["sh", root.scriptPath("gpu.sh")]
     stdout: StdioCollector {
       onStreamFinished: {
         String(text).split("\n").forEach(function(l) {
@@ -604,7 +558,7 @@ Item {
   Timer { interval: 60000; running: true; repeat: true; triggeredOnStart: true; onTriggered: diskProc.running = true }
 
   // ---- rice updates (quick settings › Update button) -----------------------
-  readonly property string updateScript: Qt.resolvedUrl("update.sh").toString().replace("file://", "")
+  readonly property string updateScript: root.scriptPath("update.sh")
   property string updateCount: ""        // "" checking, "0" up to date, "?" offline, else commits waiting
   property bool updating: false
   property real updateCheckedAt: 0
@@ -647,7 +601,9 @@ Item {
     root.pushStatHist()
   }
   Timer {
-    interval: Math.max(1, root.setting("system", "refresh")) * 1000; running: true; repeat: true; triggeredOnStart: true
+    interval: Math.max(1, root.setting("system", "refresh")) * 1000; repeat: true; triggeredOnStart: true
+    // nothing else shows these readings: no polling while the section is off
+    running: root.sectionShown("system") || root.editing
     onTriggered: root.pollStats()
   }
 
@@ -758,7 +714,7 @@ Item {
 
   function setPins(list) {
     root.pendingPins = list
-    root.run("printf '%s\\n' " + Util.shellQuote(JSON.stringify(list)) + " > " + Util.shellQuote(root.pinsPath))
+    root.writeFile(root.pinsPath, JSON.stringify(list))
   }
   // Drop an app at a spot in the list: `index` counts the pinned rows; past
   // them (the running section) a pinned app is unpinned.
@@ -861,8 +817,7 @@ Item {
     else if (e.act === "pin") root.togglePin(item)
     else if (e.act === "close") {
       var cmds = item.windows.map(function(t) {
-        var a = String(t.address || ""); if (a.indexOf("0x") !== 0) a = "0x" + a
-        return "hyprctl dispatch " + Util.shellQuote("hl.dsp.window.close({ window = \"address:" + a + "\" })") + " >/dev/null"
+        return "hyprctl dispatch " + Util.shellQuote("hl.dsp.window.close({ " + root.windowTarget(t) + " })") + " >/dev/null"
       })
       root.run(cmds.join("; "))
     }
@@ -880,15 +835,14 @@ Item {
   // Drop an app at a global point: beside the tiled window there, on the
   // side of it the point is on. An open app's window is moved there; one that
   // isn't running is launched there.
-  readonly property string dropScript: Qt.resolvedUrl("drop.sh").toString().replace("file://", "")
+  readonly property string dropScript: root.scriptPath("drop.sh")
   function dropApp(item, gx, gy) {
     if (!item || item.separator) return
     var wins = item.windows || []
     var pick = null
     for (var i = 0; i < wins.length; i++) if (!root.isMinimized(wins[i])) { pick = wins[i]; break }
     if (!pick && wins.length > 0) pick = wins[0]
-    var addr = "-"
-    if (pick) { addr = String(pick.address || ""); if (addr.indexOf("0x") !== 0) addr = "0x" + addr }
+    var addr = pick ? root.addrOf(pick) : "-"
     var launch = pick ? "-" : (root.launchCommandFor(item) || "-")
     if (addr === "-" && launch === "-") return
     if (launch !== "-") root.run(root.tileNextCommand())   // a dropped app opens beside, not alone
@@ -899,15 +853,11 @@ Item {
   // when it's already focused). The pointer is put back where it was, since
   // Hyprland warps it to the focused window.
   function isMinimized(t) { return !!t.workspace && t.workspace.name === "special:minimized" }
-  function windowTarget(t) {
-    var a = String(t.address || "")
-    if (a.indexOf("0x") !== 0) a = "0x" + a
-    return "window = \"address:" + a + "\""
-  }
+  function windowTarget(t) { return "window = \"address:" + root.addrOf(t) + "\"" }
   // Run Hyprland dispatches without moving the pointer: every batch the sidebar
   // sends turns cursor warps off for itself (hbatch.sh), so focusing a window
   // from here doesn't drag the pointer out of the sidebar.
-  readonly property string hbatchScript: Qt.resolvedUrl("hbatch.sh").toString().replace("file://", "")
+  readonly property string hbatchScript: root.scriptPath("hbatch.sh")
   function dispatchKeepCursor(steps, tail, head) {
     var parts = []
     var batch = steps.map(function(s) { return "dispatch " + s }).join(" ; ")
@@ -932,10 +882,10 @@ Item {
   // An app opened or brought forward takes its workspace to itself: the other
   // windows there are minimized (solo.sh). Shift+click tiles it alongside instead,
   // and more windows from the same app (Steam + its chat) tile together.
-  readonly property string soloScript: Qt.resolvedUrl("solo.sh").toString().replace("file://", "")
-  readonly property string minimizeScript: Qt.resolvedUrl("minimize.sh").toString().replace("file://", "")
-  readonly property string fsmemScript: Qt.resolvedUrl("fsmem.sh").toString().replace("file://", "")
-  readonly property string restoreScript: Qt.resolvedUrl("restore.sh").toString().replace("file://", "")
+  readonly property string soloScript: root.scriptPath("solo.sh")
+  readonly property string minimizeScript: root.scriptPath("minimize.sh")
+  readonly property string fsmemScript: root.scriptPath("fsmem.sh")
+  readonly property string restoreScript: root.scriptPath("restore.sh")
   function restoreCommand(ws, list) { return "bash " + Util.shellQuote(root.restoreScript) + " " + ws + list.map(function(t) { return " " + Util.shellQuote(root.addrOf(t)) }).join("") }
   function fsRestore(list) { return "bash " + Util.shellQuote(root.fsmemScript) + " restore" + list.map(function(t) { return " " + Util.shellQuote(root.addrOf(t)) }).join("") }
   // The next new window tiles instead of opening alone (Shift+click, drag-and-drop):
@@ -1016,6 +966,7 @@ Item {
     root.qsOpen = false
     root.closeTrayMenu()
     root.overviewMonitor = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    wallProc.running = true           // the backdrop: a background picked since the last look
     ovGeoProc.running = true          // read where each window is, then zoom out
   }
   function closeOverview() { root.overviewOpen = false; root.ovProgress = 0 }
@@ -1030,7 +981,7 @@ Item {
       }
     }
   }
-  readonly property string pairScript: Qt.resolvedUrl("pair.sh").toString().replace("file://", "")
+  readonly property string pairScript: root.scriptPath("pair.sh")
   // Overview drag-and-drop: `dragged` beside `target` (side "l"/"r"), the rest minimized.
   function pairWindows(target, dragged, side) {
     var mon = Hyprland.focusedMonitor
@@ -1046,8 +997,14 @@ Item {
   }
   function overviewAppName(t) {
     var app = t && t.wayland ? String(t.wayland.appId || "") : ""
-    var rows = root.appItems("").filter(function(r) { return r.key === root.entryIdFor(app) })
-    return rows.length ? root.displayName(rows[0]) : (app.split(".").pop() || "Window")
+    if (!app) return "Window"
+    var key = root.entryIdFor(app)
+    var custom = null
+    for (var i = 0; i < root.pinnedIds.length && !custom; i++) {
+      var pin = root.pinnedIds[i]
+      if (pin && typeof pin === "object" && pin["class"] === key) custom = pin
+    }
+    return root.displayName({ key: key, entry: DesktopEntries.byId(key) || DesktopEntries.heuristicLookup(key), custom: custom, windows: [t] })
   }
 
   // Apps with several windows can be expanded into a list of them.
@@ -1251,8 +1208,7 @@ Item {
   function visibleEntry(e) { return MenuModel.isVisible(root.menuItems, root.menuOrder, root.whenResults, e) }
   function disabledEntry(e) { return MenuModel.isDisabled(root.disabledResults, e) }
   function menuRow(e, detail, score) {
-    var r = MenuModel.displayRow(root.menuItems, root.menuOrder, root.checkedResults, root.disabledResults, e, detail, score, "")
-    return r
+    return MenuModel.displayRow(root.menuItems, root.menuOrder, root.checkedResults, root.disabledResults, e, detail, score, "")
   }
   function launchableApps() {
     var all = DesktopEntries.applications.values
@@ -1273,14 +1229,14 @@ Item {
     var active = items[root.activeMenu] ? root.activeMenu : "root"
     var rows = []
     if (q) {
-      var terms = q.toLowerCase().split(/\s+/)
+      var needle = q.toLowerCase()
+      var terms = needle.split(/\s+/)
       var apps = root.launchableApps()
       for (var a = 0; a < apps.length; a++) {
         var e = apps[a]
         var name = String(e.name || "").toLowerCase()
         var hay = (name + " " + String(e.genericName || "") + " " + (e.keywords || []).join(" ") + " " + String(e.id || "")).toLowerCase()
         if (!terms.every(function(t) { return hay.indexOf(t) >= 0 })) continue
-        var needle = q.toLowerCase()
         var sc = name === needle || name.split(/\s+/).indexOf(needle) >= 0 ? 0 : name.indexOf(needle) === 0 ? 10 : name.indexOf(needle) >= 0 ? 30 : 40
         rows.push(root.appRow(e, (sc - 5) * 1000, "Apps"))
       }
@@ -1447,7 +1403,7 @@ Item {
     root.bugLog("key", { ctl: ctl, key: mods.length ? mods.join("+") + "+" + name : name })
   }
 
-  readonly property string bugScript: Qt.resolvedUrl("bugreport.sh").toString().replace("file://", "")
+  readonly property string bugScript: root.scriptPath("bugreport.sh")
   readonly property bool bugGithub: root.setting("bottom", "bugGithub") !== false
   readonly property string bugScope: root.setting("bottom", "bugScope") === "sidebar" ? "sidebar" : "desktop"
   // phase: "" | "capturing" | "form"; shots: [{ name, ok, w, h, file, why }]
@@ -1648,7 +1604,7 @@ Item {
   // restarting Wi-Fi, …) in a floating terminal in the middle of the screen.
   // It's tucked away (special:jake-install) and the pill shows how it's going;
   // a password, a [Y/n] or any other question brings the window back.
-  readonly property string installsScript: Qt.resolvedUrl("installs.sh").toString().replace("file://", "")
+  readonly property string installsScript: root.scriptPath("installs.sh")
   property var install: ({ active: false })
   property var installLast: null        // the last running install, kept to report how it ended
   property var installResult: null      // { ok, pkgs, address } once it's over
@@ -1797,7 +1753,7 @@ Item {
   }
 
   // ---- Keyboard & mouse (input.sh) ----
-  readonly property string inputScript: Qt.resolvedUrl("input.sh").toString().replace("file://", "")
+  readonly property string inputScript: root.scriptPath("input.sh")
   property var inputState: ({})
   property var inputPending: ({})
   function inputVal(k, dflt) { var v = root.inputState[k]; return v === undefined || v === null ? dflt : v }
@@ -2019,16 +1975,11 @@ Item {
     if (n.audio) Pipewire.preferredDefaultAudioSource = n
     if (n.id !== undefined && n.name) Quickshell.execDetached(["omarchy-audio-input-set-default", String(n.id), String(n.name)])
   }
-  function streamName(n) {
-    var p = n.properties || {}
-    return String(p["application.name"] || p["media.name"] || n.description || n.name || "App")
-  }
 
   // Display
   property int brightness: -1
   property string displayScale: ""
   property int textPx: 12
-  property string modeSize: ""
   property real refreshRate: 0
   property var refreshRates: []
   property var resolutions: []
@@ -2054,7 +2005,6 @@ Item {
     // keep the refresh rate if the new resolution has it, else its fastest
     var keep = rates.filter(function(r) { return Math.abs(Number(r) - Number(m.hz)) < 0.01 })[0]
     // and the scale, rounded up to one this resolution accepts
-    var p = res.split("x")
     root.editDisplay(m.name, { res: res, rate: keep || rates[0] || m.hz, scale: DisplayModel.cleanScale(m.scale, res) })
     root.reseatDraft(m.name)
   }
@@ -2077,7 +2027,7 @@ Item {
   }
   readonly property var bugHyprEvents: ["activewindow", "focusedmon", "workspace", "activespecial", "openwindow", "closewindow", "movewindow",
     "monitoradded", "monitorremoved", "fullscreen", "minimized", "changefloatingmode"]
-  readonly property string displayScript: Qt.resolvedUrl("display.sh").toString().replace("file://", "")
+  readonly property string displayScript: root.scriptPath("display.sh")
 
   // ---- displays: every connected monitor; the controls act on the selected one ----
   property var displaysLive: []      // from display.sh state
@@ -2175,7 +2125,6 @@ Item {
   function applySelectedDisplay() {
     var m = root.selMon
     if (!m) return
-    root.modeSize = m.w + "×" + m.h
     root.modeRes = m.w + "x" + m.h
     root.refreshRate = Number(m.hz) || 0
     root.refreshRates = m.rates || []
@@ -2277,7 +2226,7 @@ Item {
     onLoadFailed: { root.displayStateLoaded = true; displayPoll.running = true }
   }
   function writeDisplayState() {
-    Quickshell.execDetached(["bash", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", JSON.stringify(root.displayState), root.displayStatePath])
+    root.writeFile(root.displayStatePath, JSON.stringify(root.displayState))
   }
   function saveScaleFor(mon, res, sc) {
     if (!mon || !res || !sc) return
@@ -2562,7 +2511,7 @@ Item {
     if (!root.editing) root.writeSettings()
   }
   function writeSettings() {
-    Quickshell.execDetached(["bash", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", JSON.stringify(root.userSettings, null, 2), root.settingsPath])
+    root.writeFile(root.settingsPath, JSON.stringify(root.userSettings, null, 2))
   }
   // Window corners and borders (Whole sidebar › Windows): applied to Hyprland
   // as they change, previews included; hypr/look.lua reads the saved values
@@ -2636,9 +2585,10 @@ Item {
     }
   }
   // a new theme or background repoints the link; the theme's colours change with
-  // a theme, and the timer catches a background picked on its own
+  // a theme, and the timer catches a background picked on its own. Only the
+  // styled panel's gap shows it all the time; the overview asks as it opens.
   onBackgroundChanged: wallProc.running = true
-  Timer { interval: 15000; running: true; repeat: true; onTriggered: wallProc.running = true }
+  Timer { interval: 15000; running: root.panelStyled; repeat: true; triggeredOnStart: true; onTriggered: wallProc.running = true }
   Process {
     id: themeProc
     command: ["bash", "-c", "hyprctl getoption general:col.active_border | head -1; hyprctl getoption general:gaps_out | head -1"]
@@ -2804,55 +2754,6 @@ Item {
     if (String(id).indexOf("w:") === 0) root.removeWidgetSection(id)
     else root.setSetting(id, "show", false)
     if (root.editSection === id) root.editSection = ""
-  }
-
-  // The bar handed to widgets living in a section: same as the bottom row's,
-  // but their panel never takes part in the one-popup-at-a-time juggling.
-  QtObject {
-    id: embedBar
-    readonly property var shell: root.shell
-    readonly property color foreground: root.foreground
-    readonly property color barForeground: root.barForeground
-    readonly property color background: root.background
-    readonly property color urgent: root.urgent
-    readonly property string fontFamily: root.fontFamily
-    readonly property string position: "left"
-    readonly property bool vertical: true
-    readonly property int barSize: Style.bar.sizeVertical
-    readonly property int sizeHorizontal: Style.bar.sizeHorizontal
-    readonly property int iconSlot: Style.bar.iconSlot
-    readonly property int statusSlot: Style.bar.statusSlot
-    readonly property int iconSize: Style.bar.iconSize
-    readonly property int iconCanvas: Style.bar.iconCanvas
-    readonly property int iconFont: Style.bar.iconFont
-    readonly property bool transparent: false
-    readonly property bool barHidden: false
-    readonly property bool foregroundAnimationEnabled: true
-    readonly property bool centerSectionRevealHeld: false
-    readonly property bool centerHoverRevealSuppressed: false
-    readonly property bool traySectionDragActive: false
-    readonly property bool traySectionPopoutOpen: false
-    readonly property bool microphoneMuted: false
-    readonly property bool microphoneLive: false
-    readonly property bool microphoneInUse: false
-    readonly property int pendingUpdates: 0
-    readonly property var layoutConfig: widgetBar.layoutConfig
-    readonly property var activePopout: null
-    readonly property var clickTargets: []
-    function barSizeFor(screenName) { return root.sidebarWidth }
-    function run(command) { root.run(command) }
-    function requestPopout(owner) {}
-    function releasePopout(owner) {}
-    function notePopoutCard(card) {}
-    function popoutCardFor(owner) { return null }
-    function switchPanelFrom(owner, direction) { return false }
-    function moduleWidgets(id) { return [] }
-    function registerClickTarget(target) {}
-    function unregisterClickTarget(target) {}
-    function targetBelongsToWindow(target, window) { return false }
-    function setCenterHoverRevealSuppressed(value) {}
-    function showTooltip(target, text) {}
-    function hideTooltip(target) {}
   }
 
   // The "Add section" picker: searchable, grouped (hidden sections / Omarchy / plugins).
@@ -3022,7 +2923,7 @@ Item {
     onLoaded: { try { var v = JSON.parse(text()); if (v && v.expanded) root.expandedApps = v.expanded } catch (e) {} }
   }
   function writeState() {
-    Quickshell.execDetached(["bash", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", JSON.stringify({ expanded: root.expandedApps }), root.statePath])
+    root.writeFile(root.statePath, JSON.stringify({ expanded: root.expandedApps }))
   }
 
   // Super+Alt+1..9: the pinned apps, in order.
@@ -3079,7 +2980,7 @@ Item {
   }
   function writeProfiles(next) {
     root.profiles = next
-    Quickshell.execDetached(["bash", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", JSON.stringify(next, null, 2), root.profilesPath])
+    root.writeFile(root.profilesPath, JSON.stringify(next, null, 2))
   }
   function saveProfile(name) {
     name = String(name || "").trim()

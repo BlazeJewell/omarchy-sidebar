@@ -244,8 +244,9 @@ case "$cmd" in
     sleep 0.5
     for name in $(jq -r '.[].name' <<<"$json"); do
       safe_name "$name"
-      internal "$name" && [[ $(jq -r --arg n "$name" '.[] | select(.name == $n) | .disabled == true' <<<"$json") == true ]] && continue
-      if [[ $(jq -r --arg n "$name" '.[] | select(.name == $n) | .disabled == true' <<<"$json") == true ]]; then
+      off=$(jq -r --arg n "$name" '.[] | select(.name == $n) | .disabled == true' <<<"$json")
+      internal "$name" && [[ $off == true ]] && continue
+      if [[ $off == true ]]; then
         persist "$name" "hl.monitor({ output = \"$name\", disabled = true })"
       else
         persist "$name"
