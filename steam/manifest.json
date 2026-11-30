@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "jake.steam",
+  "name": "Steam",
+  "version": "0.1.0",
+  "author": "jake",
+  "license": "MIT",
+  "description": "Steam at a glance: friends online and what they're playing, wishlist games on sale, recently played games, and how long you've played.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Steam",
+    "description": "Friends online, wishlist sales, recent games or playtime. Add it once per view.",
+    "category": "Games",
+    "aliases": [
+      "games",
+      "friends",
+      "wishlist",
+      "sale",
+      "playtime"
+    ],
+    "allowMultiple": true,
+    "defaultSection": "right",
+    "defaults": {
+      "view": "friends",
+      "maxRows": 6
+    },
+    "schema": [
+      {
+        "key": "view",
+        "type": "enum",
+        "label": "View",
+        "description": "Friends online · wishlist games on sale · games played in the last 2 weeks · time played on this machine.",
+        "options": ["friends", "wishlist", "recent", "playtime"],
+        "defaultValue": "friends"
+      },
+      {
+        "key": "maxRows",
+        "type": "integer",
+        "label": "Rows",
+        "description": "The most rows a list shows.",
+        "min": 1,
+        "max": 20,
+        "step": 1,
+        "defaultValue": 6
+      },
+      {
+        "key": "apiKey",
+        "type": "string",
+        "label": "Web API key",
+        "description": "Get a key at steamcommunity.com/dev/apikey",
+        "placeholder": "Not set",
+        "secret": true,
+        "shared": true,
+        "defaultValue": ""
+      },
+      {
+        "key": "steamId",
+        "type": "string",
+        "label": "SteamID64",
+        "description": "17 digits starting 7656119 (see the README for how to find it).",
+        "placeholder": "Not set",
+        "shared": true,
+        "defaultValue": ""
+      }
+    ]
+  }
+}
