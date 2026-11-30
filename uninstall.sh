@@ -14,8 +14,10 @@ for name in polkit clipboard emojis image-picker reminders osd; do
   omarchy plugin enable "omarchy.$name" >/dev/null 2>&1 || true
   rm -f "$HOME/.config/omarchy/plugins/jake.$name"
 done
-omarchy plugin disable jake.audio-meter >/dev/null 2>&1 || true
-[[ -L $HOME/.config/omarchy/plugins/jake.audio-meter ]] && rm -f "$HOME/.config/omarchy/plugins/jake.audio-meter"
+for name in audio-meter steam; do
+  omarchy plugin disable "jake.$name" >/dev/null 2>&1 || true
+  [[ -L $HOME/.config/omarchy/plugins/jake.$name ]] && rm -f "$HOME/.config/omarchy/plugins/jake.$name"
+done
 rm -f "$DEST/.setup-done"   # so using the sidebar again sets it up again
 bash "$DEST/hypr-link.sh" --remove
 if [[ ${1:-} == --purge ]]; then

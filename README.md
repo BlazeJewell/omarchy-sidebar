@@ -201,6 +201,7 @@ hidden icons, profiles. Display scale and refresh rate stay per machine.
 | `notifications/` | a copy of Omarchy's notification service, changed so notifications appear inside the top of the sidebar, drawn like a panel section (installed as the `jake.notifications` plugin) |
 | `polkit/` `clipboard/` `emojis/` `image-picker/` `reminders/` `osd/` | copies of Omarchy's pop-ups drawn at the bottom of the sidebar (installed as `jake.<name>`) |
 | `audio-meter/` | mic in and sound out as a live level meter, as vertical bars, horizontal rows or one split line (linked in as the `jake.audio-meter` plugin; add it as a section in the editor). See its own README |
+| `steam/` | Steam friends online, wishlist games on sale, recently played games and playtime, one view per section (linked in as the `jake.steam` plugin; add it as a section in the editor). See its own README |
 | `layout/` | the saved sidebar layout synced between machines |
 | `MenuModel.js` | copy of Omarchy's own menu model (`/usr/share/omarchy/shell/plugins/menu/MenuModel.js`); plugins may not contain symlinks, so re-copy it if Omarchy changes it |
 
