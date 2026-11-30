@@ -193,6 +193,15 @@ Rules:
   may split into columns (e.g. stats, network down/up).
 - **A section has no title by default.** Its content is its title, e.g. the
   time or the app list. Widgets may show a caption (`title: true`).
+- **What a widget can tell the sidebar.** A plugin's panel shown as a section
+  can set `tightInSidebar: true` (no popup padding), `sidebarTitle` (its
+  caption, e.g. the view it shows) and `sidebarNote` (a dim note on the
+  caption's right, e.g. `5 online`). If it declares `sidebarShown` and
+  `sidebarTitled`, the sidebar keeps them up to date: poll only while
+  `sidebarShown`, and draw your own note when not `sidebarTitled`. Manifest
+  options of type `string` get a text field (`secret: true` hides all but the
+  last 4 characters), and `shared: true` options are entered once for every
+  section of that widget (`allowMultiple: true` lets it be added more than once).
 
 ### Overlays on the panel
 

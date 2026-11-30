@@ -94,7 +94,7 @@ Item {
     var p = root.pluginPlaces[e.id]
     if (p === "section" || p === "status") return false
     // shown as a section of its own already (added from "+ add section")
-    return !root.extraSections.some(function(x) { return x.id === "w:" + e.id })
+    return !root.extraSections.some(function(x) { return root.widgetOf(x.id) === e.id })
   })
 
   // ---- where each plugin goes ---------------------------------------------------
@@ -2675,11 +2675,12 @@ Item {
   property bool editing: false
   property string editMonitor: ""
   property string editSection: ""      // "" nothing open, "_sidebar" the whole sidebar's settings
+  property string editTyping: ""       // the widget-option field being typed in (OptField.fid), "" none
   readonly property var editSections: [
     { id: "clock", label: "CLOCK" }, { id: "status", label: "STATUS" }, { id: "system", label: "SYSTEM" }, { id: "workspaces", label: "WORKSPACES" },
     { id: "search", label: "SEARCH" }, { id: "media", label: "MEDIA" }, { id: "notifications", label: "NOTIFICATIONS" },
     { id: "apps", label: "APP LIST" }, { id: "tray", label: "TRAY" }, { id: "bottom", label: "BOTTOM ROW" }
-  ].concat(root.extraSections.map(function(e) { return { id: e.id, label: root.widgetName(root.widgetOf(e.id)).toUpperCase() } }))
+  ].concat(root.extraSections.map(function(e) { return { id: e.id, label: root.sectionTitle(e.id).toUpperCase() } }))
   function startEditing(monitorName) {
     root.closeOverview()     // it covers the window area, where the editor opens
     root.closeQuickSettings()
@@ -2700,10 +2701,40 @@ Item {
 
   // ---- widget sections: a widget's panel, kept open as a section of its own ----
   // Saved as settings.extras = [{ id: "w:<widget id>" }]; each also has a place
-  // in the section order and its own settings ({ show, title }).
+  // in the section order and its own settings ({ show, title }). A widget whose
+  // manifest says allowMultiple can be added again: "w:<widget id>#2", "#3"…
   readonly property var extraSections: (Array.isArray(root.userSettings.extras) ? root.userSettings.extras : [])
     .filter(function(e) { return e && typeof e.id === "string" && e.id.indexOf("w:") === 0 })
-  function widgetOf(secId) { return String(secId).indexOf("w:") === 0 ? String(secId).slice(2) : "" }
+  function widgetOf(secId) { return String(secId).indexOf("w:") === 0 ? String(secId).slice(2).replace(/#\d+$/, "") : "" }
+  // A widget section's name: the widget's own title for it (a widget can set
+  // sidebarTitle, e.g. the view it shows), else the widget's name.
+  property var widgetTitles: ({})
+  function noteWidgetTitle(secId, title) {
+    if ((root.widgetTitles[secId] || "") === title) return
+    var next = Object.assign({}, root.widgetTitles); next[secId] = title; root.widgetTitles = next
+  }
+  function sectionTitle(secId) { return root.widgetTitles[secId] || root.widgetName(root.widgetOf(secId)) }
+  function widgetMeta(wid) {
+    var w = root.barWidgetRegistry ? root.barWidgetRegistry.widgets : null
+    return w && w[wid] ? (w[wid].metadata || {}) : {}
+  }
+  function widgetMulti(wid) { var m = root.widgetMeta(wid); return !!(m.allowMultiple || (m.barWidget && m.barWidget.allowMultiple)) }
+  function widgetSchema(wid) {
+    var m = root.widgetMeta(wid)
+    var sc = m.schema || (m.barWidget && m.barWidget.schema) || []
+    return Array.isArray(sc) ? sc : []
+  }
+  // Options marked "shared" in a widget's schema are kept once for all its
+  // sections (settings.sharedOpts[<widget id>]), e.g. an account key.
+  function sharedOpts(wid) { var all = root.userSettings.sharedOpts; return all && all[wid] ? all[wid] : {} }
+  function setSharedOpt(wid, key, value) {
+    var next = JSON.parse(JSON.stringify(root.userSettings))
+    next.sharedOpts = next.sharedOpts || {}
+    next.sharedOpts[wid] = next.sharedOpts[wid] || {}
+    if (value === "" || value === null || value === undefined) delete next.sharedOpts[wid][key]
+    else next.sharedOpts[wid][key] = value
+    root.saveSettings(next)
+  }
   function widgetName(wid) {
     var w = root.barWidgetRegistry ? root.barWidgetRegistry.widgets : null
     var meta = w && w[wid] ? (w[wid].metadata || {}) : {}
@@ -2716,11 +2747,14 @@ Item {
     var w = root.barWidgetRegistry ? root.barWidgetRegistry.widgets : null
     if (!w) return []
     var added = root.extraSections.map(function(e) { return root.widgetOf(e.id) })
-    return Object.keys(w).filter(function(id) { return w[id] && w[id].component && root.noPanelWidgets.indexOf(id) === -1 && added.indexOf(id) === -1 })
+    return Object.keys(w).filter(function(id) { return w[id] && w[id].component && root.noPanelWidgets.indexOf(id) === -1 && (added.indexOf(id) === -1 || root.widgetMulti(id)) })
       .sort(function(a, b) { return root.widgetName(a).localeCompare(root.widgetName(b)) })
   }
   function addWidgetSection(wid) {
     var id = "w:" + wid
+    // another section of a widget that allows several: the next free number
+    var taken = root.extraSections.map(function(e) { return e.id })
+    for (var n = 2; taken.indexOf(id) !== -1; n++) id = "w:" + wid + "#" + n
     var next = JSON.parse(JSON.stringify(root.userSettings))
     next.extras = (Array.isArray(next.extras) ? next.extras : []).filter(function(e) { return e.id !== id }).concat([{ id: id }])
     var order = root.sectionOrder.filter(function(x) { return x !== id })
@@ -2738,7 +2772,8 @@ Item {
   function removeWidgetSection(id) {
     // a plugin whose section goes away goes back to the Plugins row
     var wid = root.widgetOf(id)
-    if (root.pluginPlaces[wid] === "section") { var places = Object.assign({}, root.pluginPlaces); places[wid] = "row"; root.writePlaces(places) }
+    var others = root.extraSections.some(function(e) { return e.id !== id && root.widgetOf(e.id) === wid })
+    if (!others && root.pluginPlaces[wid] === "section") { var places = Object.assign({}, root.pluginPlaces); places[wid] = "row"; root.writePlaces(places) }
     var next = JSON.parse(JSON.stringify(root.userSettings))
     next.extras = (Array.isArray(next.extras) ? next.extras : []).filter(function(e) { return e.id !== id })
     if (Array.isArray(next.order)) next.order = next.order.filter(function(x) { return x !== id })
@@ -2748,7 +2783,7 @@ Item {
   }
   readonly property var defaultSectionDesc: ({ tray: "Tray icons of running apps", status: "Indicators, update available, keyboard layout and battery", media: "Now playing, with play/pause, skip and seek", notifications: "Your latest notifications, and Do not disturb" })
   property bool addOpen: false
-  onEditingChanged: if (!editing) addOpen = false
+  onEditingChanged: if (!editing) { addOpen = false; editTyping = "" }
   function removeSection(id) {
     if (!id || id === "bottom") return
     if (String(id).indexOf("w:") === 0) root.removeWidgetSection(id)
@@ -2950,7 +2985,7 @@ Item {
   // section was opened, Save keeps the changes; both close it. (Nothing is written
   // to disk until the editor's own Save.)
   property string formSnapshot: ""
-  onEditSectionChanged: root.formSnapshot = root.editSection !== "" ? JSON.stringify(root.userSettings) : ""
+  onEditSectionChanged: { root.editTyping = ""; root.formSnapshot = root.editSection !== "" ? JSON.stringify(root.userSettings) : "" }
   function closeForm(keep) {
     if (!keep && root.formSnapshot !== "" && JSON.stringify(root.userSettings) !== root.formSnapshot)
       root.saveSettings(JSON.parse(root.formSnapshot))
@@ -3036,7 +3071,8 @@ Item {
         : (win.qsHere && root.pwSsid !== "") ? "qs.network.password"
         : (win.qsHere && root.qsTyping !== "") ? "qs." + root.qsTyping
         : (win.editHere && root.addOpen) ? "edit.add"
-        : (win.editHere && root.profileNaming) ? "edit.profile" : ""
+        : (win.editHere && root.profileNaming) ? "edit.profile"
+        : (win.editHere && root.editTyping !== "") ? "edit.opt" : ""
       // set by a click away; cleared by a press back in the sidebar or a new field taking over
       property bool kbReleased: false
       onKbWantChanged: kbReleased = false
@@ -4033,15 +4069,31 @@ Item {
 
           // folded by clicking the title; only while the title shows, so a section can never vanish
           readonly property bool collapsed: root.setting(secId, "title") === true && root.setting(secId, "collapsed") === true
-          Text {
-            visible: root.setting(xsec.secId, "title") === true   // off unless turned on in the editor
+          readonly property bool titled: root.setting(xsec.secId, "title") === true   // off unless turned on in the editor
+          // a widget can name its section (sidebarTitle) and put a dim note on the
+          // title's right (sidebarNote, e.g. "5 online")
+          readonly property string ownTitle: xhost.item && typeof xhost.item.sidebarTitle === "string" ? xhost.item.sidebarTitle : ""
+          readonly property string ownNote: xhost.item && typeof xhost.item.sidebarNote === "string" ? xhost.item.sidebarNote : ""
+          onOwnTitleChanged: root.noteWidgetTitle(xsec.secId, xsec.ownTitle)
+          RowLayout {
+            visible: xsec.titled
             Layout.fillWidth: true
-            textFormat: Text.PlainText
-            text: (xsec.collapsed ? "▸ " : "▾ ") + root.widgetName(xsec.wid).toUpperCase()
-            color: xTitleMouse.containsMouse ? root.foreground : root.dim; font.family: root.fontFamily; font.pixelSize: 9; font.letterSpacing: 1
-            elide: Text.ElideRight
-            // click the title to fold the section
-            MouseArea { id: xTitleMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.setSetting(xsec.secId, "collapsed", !xsec.collapsed) }
+            spacing: 8
+            Text {
+              Layout.fillWidth: true
+              textFormat: Text.PlainText
+              text: (xsec.collapsed ? "▸ " : "▾ ") + root.sectionTitle(xsec.secId).toUpperCase()
+              color: xTitleMouse.containsMouse ? root.foreground : root.dim; font.family: root.fontFamily; font.pixelSize: 9; font.letterSpacing: 1
+              elide: Text.ElideRight
+              // click the title to fold the section
+              MouseArea { id: xTitleMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.setSetting(xsec.secId, "collapsed", !xsec.collapsed) }
+            }
+            Text {
+              visible: xsec.ownNote !== ""
+              textFormat: Text.PlainText
+              text: xsec.ownNote
+              color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
+            }
           }
           // "squeeze": content reflows to the sidebar's width; "shrink": drawn at the
           // panel's own width and scaled down to fit (for fixed-width panels)
@@ -4096,6 +4148,10 @@ Item {
               if ("fixedEdge" in item) item.fixedEdge = "start"
               if ("bar" in item) item.bar = embedBar
               if ("moduleName" in item) item.moduleName = xsec.wid
+              // a widget that wants to know: whether its section is on screen (to
+              // pause polling) and whether the sidebar draws its title
+              if ("sidebarShown" in item) item.sidebarShown = Qt.binding(function() { return xsec.visible && !xsec.collapsed && !win.tucked && !root.barHidden })
+              if ("sidebarTitled" in item) item.sidebarTitled = Qt.binding(function() { return xsec.titled })
               xsec.applySettings()
               // a fresh load (also after the plugin was reloaded): look for its panel from scratch
               xsec.noPanel = false
@@ -4114,6 +4170,8 @@ Item {
             ;["left", "centerBegin", "center", "centerEnd", "right", "tray"].forEach(function(sec) {
               (lay[sec] || []).forEach(function(e) { if (e && e.id === xsec.wid) for (var k in e) if (k !== "id") merged[k] = e[k] })
             })
+            var shared = root.sharedOpts(xsec.wid)
+            for (var so in shared) merged[so] = shared[so]
             var opts = root.setting(xsec.secId, "opts") || {}
             for (var o in opts) merged[o] = opts[o]
             if (JSON.stringify(item.settings) !== JSON.stringify(merged)) item.settings = merged
@@ -4852,6 +4910,70 @@ Item {
           }
         }
       }
+      // a widget's text option (schema type "string"): the label, then a field.
+      // It saves as you type (so the editor's Save keeps it even mid-edit); Esc
+      // puts back what it was. "secret" fields show only their last four
+      // characters until clicked.
+      component OptField: ColumnLayout {
+        id: ofr
+        property var field: ({})
+        property string value: ""
+        signal saved(string text)
+        readonly property string fid: "opt." + root.editSection + "." + (field.key || "")
+        readonly property bool editing: root.editTyping === fid
+        readonly property bool secret: field.secret === true
+        Layout.fillWidth: true
+        spacing: 4
+        property string before: ""
+        function commit() { root.editTyping = "" }
+        Text { Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText; text: ofr.field.label || ofr.field.key || ""; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11 }
+        Rectangle {
+          Layout.fillWidth: true
+          Layout.preferredHeight: 28
+          radius: 5; color: "transparent"; border.width: 1; border.color: ofr.editing ? root.dim : root.faint
+          TextInput {
+            id: ofrInput
+            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+            verticalAlignment: TextInput.AlignVCenter
+            visible: ofr.editing
+            color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11; clip: true
+            Keys.onReturnPressed: ofr.commit()
+            Keys.onEnterPressed: ofr.commit()
+            Keys.onEscapePressed: { if (text !== ofr.before) ofr.saved(ofr.before); root.editTyping = "" }
+            Keys.onPressed: function(event) { root.bugKey(event, "edit.opt") }
+            onTextChanged: if (ofr.editing && text !== ofr.value) ofr.saved(text)
+            onActiveFocusChanged: if (!activeFocus && ofr.editing) ofr.commit()
+          }
+          Text {
+            visible: !ofr.editing
+            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: ofr.value === "" ? (ofr.field.placeholder || "Not set")
+                : ofr.secret ? "••••••••••••" + ofr.value.slice(-4) : ofr.value
+            color: ofr.value === "" ? root.dim : root.foreground
+            font.family: root.fontFamily; font.pixelSize: ofr.value === "" ? 10 : 11
+          }
+          MouseArea {
+            anchors.fill: parent
+            visible: !ofr.editing
+            cursorShape: Qt.IBeamCursor
+            onClicked: {
+              ofr.before = ofr.value
+              ofrInput.text = ofr.value
+              root.editTyping = ofr.fid
+              Qt.callLater(function() { ofrInput.forceActiveFocus(); ofrInput.selectAll() })
+            }
+          }
+        }
+        Text {
+          visible: !!ofr.field.description
+          Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+          text: ofr.field.description || ""
+          color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
+        }
+      }
       // a scroll bar you can grab: drag the thumb, or click the track to jump there
       component DragBar: Item {
         id: db
@@ -5449,12 +5571,11 @@ Item {
               }
               // the widget's own options (from its plugin's settings schema)
               EdHeading {
-                readonly property var schema: (function() {
-                  var w = root.barWidgetRegistry ? root.barWidgetRegistry.widgets : null
-                  var meta = w && w[root.widgetOf(root.editSection)] ? (w[root.widgetOf(root.editSection)].metadata || {}) : {}
-                  var sc = meta.schema || (meta.barWidget && meta.barWidget.schema) || []
-                  return Array.isArray(sc) ? sc.filter(function(f) { return f && (f.type === "boolean" || f.type === "enum" || f.type === "integer") }) : []
-                })()
+                readonly property var editable: root.widgetSchema(root.widgetOf(root.editSection))
+                  .filter(function(f) { return f && (f.type === "boolean" || f.type === "enum" || f.type === "integer" || f.type === "string") })
+                // this section's own options, then the ones all its sections share
+                readonly property var schema: editable.filter(function(f) { return f.shared !== true })
+                readonly property var sharedSchema: editable.filter(function(f) { return f.shared === true })
                 visible: schema.length > 0
                 text: "WIDGET OPTIONS"
                 id: optHeading
@@ -5467,7 +5588,11 @@ Item {
                   readonly property var opts: root.setting(root.editSection, "opts") || {}
                   readonly property var cur: opts[modelData.key] !== undefined ? opts[modelData.key] : modelData.defaultValue
                   function set(v) { var o = JSON.parse(JSON.stringify(opts)); o[modelData.key] = v; root.setSetting(root.editSection, "opts", o) }
-                  sourceComponent: modelData.type === "integer" ? optStep : optPick
+                  sourceComponent: modelData.type === "integer" ? optStep : modelData.type === "string" ? optText : optPick
+                  Component {
+                    id: optText
+                    OptField { field: modelData; value: cur === undefined || cur === null ? "" : String(cur); onSaved: function(t) { set(t) } }
+                  }
                   Component {
                     id: optPick
                     OptRow {
@@ -5488,6 +5613,22 @@ Item {
                       onChanged: function(v) { set(v) }
                     }
                   }
+                }
+              }
+              EdHeading {
+                id: sharedHeading
+                visible: optHeading.sharedSchema.length > 0
+                text: "ALL " + root.widgetName(root.widgetOf(root.editSection)).toUpperCase() + " SECTIONS"
+              }
+              Repeater {
+                model: optHeading.sharedSchema
+                OptField {
+                  required property var modelData
+                  readonly property string wid: root.widgetOf(root.editSection)
+                  readonly property var cur: root.sharedOpts(wid)[modelData.key]
+                  field: modelData
+                  value: cur === undefined || cur === null ? "" : String(cur)
+                  onSaved: function(t) { root.setSharedOpt(wid, modelData.key, t.trim()) }
                 }
               }
               // the blocks its panel is made of, found by scanning it
