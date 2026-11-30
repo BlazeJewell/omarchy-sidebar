@@ -3,7 +3,8 @@
 # `omarchy plugin add` gives the whole rice without running anything else.
 #
 # Every start: hook up the Hyprland side if it isn't (hypr-link.sh; cheap
-# when it's already there).
+# when it's already there), and link in the section widgets (audio-meter/,
+# steam/) if they aren't.
 #
 # Once per install: turn off Omarchy's dock (the sidebar lists apps itself)
 # and dock notifications top-left against the sidebar (notifications/, linked
@@ -19,6 +20,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 done_file="$here/.setup-done"
 
 bash "$here/hypr-link.sh"
+
+# Every start too: the section widgets (audio-meter/, steam/) are linked in so
+# they can be added as sections (they aren't turned on); a new one shows up
+# without redoing the once-per-install part.
+for name in audio-meter steam; do
+  link="$HOME/.config/omarchy/plugins/jake.$name"
+  [[ $(readlink "$link" 2>/dev/null) == "$here/$name" ]] && continue
+  if [[ -L $link || ! -e $link ]]; then
+    ln -sfn "$here/$name" "$link"
+    omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+  fi
+done
 
 # one at a time: the sidebar may start again while this runs (enabling a
 # plugin can restart the shell)
@@ -57,10 +70,3 @@ for name in polkit clipboard emojis image-picker reminders osd; do
   omarchy plugin enable "jake.$name" >/dev/null 2>&1 || true
 done
 
-# the audio meter (audio-meter/) is linked in so it can be added as a section;
-# it isn't turned on here
-meter="$HOME/.config/omarchy/plugins/jake.audio-meter"
-if [[ -L $meter || ! -e $meter ]]; then
-  ln -sfn "$here/audio-meter" "$meter"
-  omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
-fi
