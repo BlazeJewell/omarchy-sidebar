@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "jake.discord",
+  "name": "Discord",
+  "version": "0.1.0",
+  "author": "jake",
+  "license": "MIT",
+  "description": "Who's in a Discord server's voice channels, and who's muted or deafened, from the server's public widget. No login or token.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Discord",
+    "description": "Who's in a server's voice channels. Add it once per server.",
+    "category": "Social",
+    "aliases": [
+      "voice",
+      "server",
+      "guild",
+      "chat"
+    ],
+    "allowMultiple": true,
+    "defaultSection": "right",
+    "defaults": {
+      "serverId": "",
+      "maxRows": 6
+    },
+    "schema": [
+      {
+        "key": "serverId",
+        "type": "string",
+        "label": "Server ID",
+        "description": "Developer Mode on, then right-click the server › Copy Server ID. The server needs its widget turned on (see the README).",
+        "placeholder": "Not set",
+        "defaultValue": ""
+      },
+      {
+        "key": "maxRows",
+        "type": "integer",
+        "label": "Rows",
+        "description": "The most rows shown: each channel and each person counts as one.",
+        "min": 1,
+        "max": 20,
+        "step": 1,
+        "defaultValue": 6
+      }
+    ]
+  }
+}
