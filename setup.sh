@@ -4,7 +4,7 @@
 #
 # Every start: hook up the Hyprland side if it isn't (hypr-link.sh; cheap
 # when it's already there), and link in the section widgets (audio-meter/,
-# steam/) if they aren't.
+# steam/, discord/) if they aren't.
 #
 # Once per install: turn off Omarchy's dock (the sidebar lists apps itself)
 # and dock notifications top-left against the sidebar (notifications/, linked
@@ -26,10 +26,10 @@ done_file="$here/.setup-done"
 
 bash "$here/hypr-link.sh"
 
-# Every start too: the section widgets (audio-meter/, steam/) are linked in so
+# Every start too: the section widgets (audio-meter/, steam/, discord/) are linked in so
 # they can be added as sections (they aren't turned on); a new one shows up
 # without redoing the once-per-install part.
-for name in audio-meter steam; do
+for name in audio-meter steam discord; do
   link="$HOME/.config/omarchy/plugins/jake.$name"
   [[ $(readlink "$link" 2>/dev/null) == "$here/$name" ]] && continue
   if [[ -L $link || ! -e $link ]]; then
