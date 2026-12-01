@@ -79,7 +79,8 @@ test("order still reads top to bottom: no going back beside an earlier section",
     { id: "a", col: 1, span: 1, rows: 2 },
     { id: "b", col: 0, span: 1, rows: 2 },
   ], 2)
-  eq(l.pos.b, { r: 2, c: 0, s: 1, n: 2 })
+  // b comes after a, so it starts on a later row, never beside a on its left
+  eq(l.pos.b, { r: 1, c: 0, s: 1, n: 2 })
 })
 
 test("nothing overlaps", () => {

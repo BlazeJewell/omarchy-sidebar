@@ -16,6 +16,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "MenuModel.js" as MenuModel
 import "DisplayModel.js" as DisplayModel
+import "GridModel.js" as GridModel
 
 // A wide sidebar on the left edge that replaces the Omarchy bar:
 // clock, system stats, workspaces, launcher, open windows, tray, and the
@@ -2471,7 +2472,13 @@ Item {
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
-    onLoaded: { try { var v = JSON.parse(text()); if (v && typeof v === "object") root.userSettings = root.migrateTray(root.migrateSettings(v)) } catch (e) {} }
+    onLoaded: { try { var v = JSON.parse(text()); if (v && typeof v === "object") root.userSettings = root.migrateAll(v) } catch (e) {} }
+  }
+  function migrateAll(v) { return root.migrateGrid(root.migrateTray(root.migrateSettings(v))) }
+  // settings from before the grid: every section on it, old heights as rowSpans (GridModel.migrate)
+  function migrateGrid(v) {
+    var extras = Array.isArray(v.extras) ? v.extras.map(function(e) { return e && e.id }).filter(function(id) { return typeof id === "string" }) : []
+    return GridModel.migrate(v, root.defaultOrder.concat(extras))
   }
   function setting(section, key) {
     var u = root.userSettings[section]
@@ -2507,6 +2514,7 @@ Item {
   }
   function saveSettings(next) {
     if (root.editing) root.editHistory = root.editHistory.concat([JSON.stringify(root.userSettings)]).slice(-50)
+    root.newSection = ""      // a just-added section is "new" until the next edit
     root.userSettings = next
     if (!root.editing) root.writeSettings()
   }
@@ -2614,30 +2622,44 @@ Item {
     else { next[section] = next[section] || {}; next[section][key] = value }
     root.saveSettings(next)
   }
-  // A section's height: "auto" fits its content, "max" fits it up to heightPx and
-  // scrolls past that, "fixed" is always heightPx tall and scrolls if the content
-  // is taller. (Widget sections saved before this used "maxH" for "max".)
-  function heightMode(id) {
-    var m = root.setting(id, "height")
-    if (m === "fixed" || m === "max" || m === "auto") return m
-    return (Number(root.setting(id, "maxH")) || 0) > 0 ? "max" : "auto"
+  // ---- the grid (GridModel.js) ---------------------------------------------------
+  // The main column is gridCols columns wide, in row units of 20 px (or its
+  // height split into gridRows rows). A section's place: col, colSpan and, once
+  // dragged to a height, rowSpan (else it fits its content, in whole rows).
+  readonly property int gridCols: GridModel.colsOf(root.userSettings.grid)
+  readonly property int gridRows: GridModel.rowsOf(root.userSettings.grid)
+  // While a section is dragged or resized in Edit sidebar, the layout it would
+  // get: { order (or none), places: { id: { col, colSpan, rowSpan } }, resize: id }
+  property var gridPreview: null
+  readonly property var layoutOrder: root.gridPreview && root.gridPreview.order ? root.gridPreview.order : root.sectionOrder
+  // a section's grid settings, with any preview over them
+  function gridSec(id) {
+    var s = Object.assign({}, root.userSettings[id] || {})
+    var p = root.gridPreview && root.gridPreview.places ? root.gridPreview.places[id] : null
+    if (p) for (var k in p) s[k] = p[k]
+    return s
   }
-  function heightPx(id) { return Number(root.setting(id, "heightPx")) || Number(root.setting(id, "maxH")) || 200 }
-  function setHeight(id, mode, px) {
+  // set (or, with null, clear) a section's grid keys in one step
+  function setPlace(id, keys) {
     var next = JSON.parse(JSON.stringify(root.userSettings))
     next[id] = next[id] || {}
-    next[id].height = mode
-    next[id].heightPx = Math.max(40, Math.round(px))
-    delete next[id].maxH
+    for (var k in keys) { if (keys[k] === null) delete next[id][k]; else next[id][k] = keys[k] }
     root.saveSettings(next)
   }
-  // the height a section's box gets for its content height
-  function heightFor(id, contentH) {
-    var m = root.heightMode(id)
-    if (m === "fixed") return root.heightPx(id)
-    if (m === "max") return Math.min(contentH, root.heightPx(id))
-    return contentH
+  function setGridCols(n) {
+    var ids = root.defaultOrder.concat(root.extraSections.map(function(e) { return e.id }))
+    root.saveSettings(GridModel.withCols(root.userSettings, n, ids))
   }
+  function setGridRows(n) {
+    var next = JSON.parse(JSON.stringify(root.userSettings))
+    next.grid = Object.assign({ cols: root.gridCols }, next.grid || {})
+    if (n > 0) next.grid.rows = n; else delete next.grid.rows
+    root.saveSettings(next)
+  }
+  // the section just added with "+ Add section": tagged NEW until the next edit,
+  // and moved into the first free spot once its content has a height
+  property string newSection: ""
+  property string newPlacing: ""
   function resetSection(section) {
     var next = JSON.parse(JSON.stringify(root.userSettings))
     delete next[section]
@@ -2762,6 +2784,10 @@ Item {
     order.splice(at < 0 ? order.length : at, 0, id)
     next.order = order
     root.saveSettings(next)
+    // full width at the end for now; the editing sidebar moves it into the first
+    // free spot that fits once it has loaded (win.placeNew)
+    root.newSection = id
+    root.newPlacing = id
     root.editSection = id
     root.addOpen = false
     // a plugin given a section of its own leaves the Plugins row
@@ -2783,7 +2809,7 @@ Item {
   }
   readonly property var defaultSectionDesc: ({ tray: "Tray icons of running apps", status: "Indicators, update available, keyboard layout and battery", media: "Now playing, with play/pause, skip and seek", notifications: "Your latest notifications, and Do not disturb" })
   property bool addOpen: false
-  onEditingChanged: if (!editing) { addOpen = false; editTyping = "" }
+  onEditingChanged: if (!editing) { addOpen = false; editTyping = ""; gridPreview = null; newSection = ""; newPlacing = "" }
   function removeSection(id) {
     if (!id || id === "bottom") return
     if (String(id).indexOf("w:") === 0) root.removeWidgetSection(id)
@@ -3024,7 +3050,7 @@ Item {
     next[name] = JSON.parse(JSON.stringify(root.userSettings))
     root.writeProfiles(next)
   }
-  function loadProfile(name) { if (root.profiles[name]) root.saveSettings(root.migrateTray(root.migrateSettings(JSON.parse(JSON.stringify(root.profiles[name]))))) }
+  function loadProfile(name) { if (root.profiles[name]) root.saveSettings(root.migrateAll(JSON.parse(JSON.stringify(root.profiles[name])))) }
   function deleteProfile(name) { var next = Object.assign({}, root.profiles); delete next[name]; root.writeProfiles(next) }
   // Width while the edge is being dragged (saved on release).
   property int liveWidth: 0
@@ -4112,10 +4138,8 @@ Item {
             id: xbody
             visible: !xsec.collapsed
             Layout.fillWidth: true
-            Layout.preferredHeight: root.heightFor(xsec.secId, xsec.visH)
-            // when the sidebar runs out of room it shrinks (and scrolls) instead of
-            // pushing the sections above it off the screen
-            Layout.minimumHeight: Math.min(Layout.preferredHeight, 90)
+            // all of it: a section given a height on the grid scrolls in its cell
+            Layout.preferredHeight: xsec.visH
             contentWidth: width
             contentHeight: xsec.visH
             interactive: contentHeight > height + 1
@@ -4306,12 +4330,13 @@ Item {
       // A built-in section with a trim goes into a clipping box whose content is
       // shifted up by the top trim and cut short by the bottom one. Untrimmed
       // sections stay as they are. (Widget sections trim themselves.)
-      // The same box gives a section a set height ("max" / "fixed"), scrolling
-      // what doesn't fit. (Not the bottom row: it's one fixed row.)
+      // A height on the grid is the cell's (it scrolls what doesn't fit).
       function isTrimmable(id) { return id !== "apps" && String(id).indexOf("w:") !== 0 }
+      // every section but the app list (it takes what's left) and the bottom
+      // row (one fixed row) can be sized and placed on the grid
       function isSizable(id) { return id !== "apps" && id !== "bottom" }
       readonly property var trimmedIds: root.sectionOrder.filter(function(id) {
-        return win.isTrimmable(id) && (root.cropOf(id, "top") > 0 || root.cropOf(id, "bottom") > 0 || (win.isSizable(id) && root.heightMode(id) !== "auto"))
+        return win.isTrimmable(id) && (root.cropOf(id, "top") > 0 || root.cropOf(id, "bottom") > 0)
       })
       onTrimmedIdsChanged: Qt.callLater(win.applySectionOrder)
       property var trimBoxes: ({})
@@ -4326,7 +4351,7 @@ Item {
           readonly property real cutBottom: root.cropOf(sid, "bottom")
           readonly property real visH: Math.max(0, tbCol.implicitHeight - cutTop - cutBottom)
           Layout.fillWidth: true
-          Layout.preferredHeight: win.isSizable(sid) ? root.heightFor(sid, visH) : visH
+          Layout.preferredHeight: visH
           visible: root.sectionShown(sid) || root.editing
           contentWidth: width
           contentHeight: visH
@@ -4371,27 +4396,46 @@ Item {
         }
         return { holder: win.pinHolders[id], slot: win.pinSlots[id] }
       }
-      // ---- the grid ------------------------------------------------------------
-      // The sidebar is 12 columns wide. A section takes a quarter, a third, half,
-      // two thirds, three quarters or all of it; sections that fit side by side
-      // share a row (a "lane"), in order. Every section sits in a cell, which can
-      // also draw a card behind it, pad it and align it within its row. Pinned
-      // sections always take the full width (and skip the cell).
-      readonly property int gridCols: 12
-      readonly property real gridGap: 14
-      function sectionSpan(id) {
-        if (win.pinsOn && win.pinnedIds.indexOf(id) !== -1) return 12
-        var v = root.setting(id, "span")
-        return [3, 4, 6, 8, 9, 12].indexOf(v) !== -1 ? v : 12
+      // ---- the grid (GridModel.js) ----------------------------------------------
+      // The column is made of segments, top to bottom: runs of sections on the
+      // grid (GridModel.pack puts each in its columns and rows), the app list
+      // (all columns, taking the room that's left) and the bottom row (all
+      // columns, one row), with pinned sections (full width) between them. Every
+      // section sits in a cell, which can also draw a card behind it, pad it and
+      // align it in its rows; a cell given a rowSpan scrolls what doesn't fit.
+      readonly property real gridGap: GridModel.GAP
+      // too narrow to sit side by side: every section full width, stacked in
+      // order (what's saved stays as it is, so widening brings it back)
+      readonly property bool gridStacked: root.sidebarWidth < 260 || GridModel.colWidth(mainCol.width, root.gridCols) < 56
+      readonly property int gridCols: gridStacked ? 1 : root.gridCols
+      // what the rows split: the column's height (as when not editing) without the bottom row
+      readonly property real gridH: {
+        var b = win.laneCells["bottom"]
+        var bh = b && b.parent && b.parent !== slotParking ? b.contentH + win.gridGap : 0
+        return sideFlick.height + (win.editHere ? editHeader.height + 16 : 0) - bh
       }
-      // what the lanes depend on: re-sort the column when it changes
-      readonly property string laneKey: root.sectionOrder.map(function(id) {
-        return id + ":" + win.sectionSpan(id) + ":" + (root.sectionShown(id) || root.editing ? 1 : 0) + ":" + (win.pinnedIds.indexOf(id) !== -1 ? 1 : 0)
+      readonly property real rowUnit: GridModel.unitFor(root.gridRows, win.gridH)
+      readonly property int gridRowCount: root.gridRows > 0 ? root.gridRows : GridModel.rowsIn(win.gridH, win.rowUnit)
+      // a section's place on the grid now: { col, span, rowSpan } (rowSpan 0: fit content)
+      function cellPlace(id) {
+        if (!win.isSizable(id) || (win.pinsOn && win.pinnedIds.indexOf(id) !== -1)) return { col: 0, span: win.gridCols, rowSpan: 0 }
+        return GridModel.place(root.gridSec(id), win.gridCols)
+      }
+      // whether a section can go half width (a widget can ask for more room with sidebarMinWidth)
+      function halfOk(id) {
+        if (!win.isSizable(id)) return false
+        var m = root.widgetMeta(root.widgetOf(id))
+        var min = Number(m.sidebarMinWidth || (m.barWidget && m.barWidget.sidebarMinWidth)) || 0
+        return min <= GridModel.spanWidth(Math.max(1, Math.floor(win.gridCols / 2)), mainCol.width, win.gridCols)
+      }
+      // what the segments depend on: re-sort the column when it changes
+      readonly property string laneKey: root.layoutOrder.map(function(id) {
+        return id + ":" + (root.sectionShown(id) || root.editing ? 1 : 0) + ":" + (win.pinnedIds.indexOf(id) !== -1 ? 1 : 0)
       }).join(",")
       onLaneKeyChanged: Qt.callLater(win.applySectionOrder)
       property var laneCells: ({})
-      // the room the app list would stretch into when it has a set height (or is
-      // hidden), so the rest doesn't spread out and the bottom row stays at the bottom
+      // the room the app list would stretch into when it's hidden, so the rest
+      // doesn't spread out and the bottom row stays at the bottom
       Item {
         id: laneStretch
         parent: slotParking
@@ -4401,16 +4445,32 @@ Item {
         Layout.fillHeight: true
         Layout.preferredHeight: 0
       }
-      property var lanePool: []
+      property var segPool: []
       Component {
-        id: laneComp
-        RowLayout {
-          id: laneRow
+        id: segComp
+        Item {
+          id: seg
+          readonly property bool isGridSeg: true
+          property string mode: "grid"      // "grid", "fill" (the app list) or "row" (the bottom row)
+          property var ids: []
+          readonly property var cell: mode !== "grid" && ids.length ? win.laneCells[ids[0]] || null : null
+          readonly property var lay: {
+            if (seg.mode !== "grid") return { pos: {}, rows: 0 }
+            var cells = win.laneCells
+            return GridModel.pack(seg.ids.map(function(id) {
+              var c = cells[id]
+              return c ? { id: id, col: c.gp.col, span: c.gp.span, rows: c.rows } : { id: id, col: 0, span: 1, rows: 0 }
+            }), win.gridCols)
+          }
+          readonly property real contentH: mode === "grid" ? (lay.rows > 0 ? GridModel.heightOf(lay.rows, win.rowUnit) : 0) : (cell ? cell.contentH : 0)
+          readonly property bool fills: mode === "fill" && !!cell && cell.fills
           Layout.fillWidth: true
-          // the app list stretches to the bottom row; its lane stretches with it
-          Layout.fillHeight: { var c = laneRow.children; for (var i = 0; i < c.length; i++) if (c[i].fills) return true; return false }
-          spacing: win.gridGap
-          property Item filler: Item { Layout.fillWidth: true; Layout.preferredHeight: 0 }
+          Layout.fillHeight: fills
+          Layout.preferredHeight: fills ? 0 : contentH
+          Layout.minimumHeight: contentH
+          // nothing in it: no room, and no gap for it either (it stays visible, so
+          // its cells can tell when they have something to show again)
+          Layout.topMargin: contentH > 0 || fills ? 0 : -mainCol.spacing
         }
       }
       Component {
@@ -4419,9 +4479,10 @@ Item {
           id: cell
           property string sid: ""
           readonly property alias col: cellCol
-          readonly property real laneW: mainCol.width   // not the lane's: that would size itself from the cells
-          // the app list (at "fit content") takes the room that's left
-          readonly property bool fills: sid === "apps" && root.heightMode("apps") === "auto"
+          readonly property var seg: parent && parent.isGridSeg === true ? parent : null
+          readonly property var gp: win.cellPlace(sid)
+          // the app list takes the room that's left
+          readonly property bool fills: sid === "apps"
           // empty cells fold away; the stretching one never does (the Super+Space menu
           // stands in for the app list with no height of its own, only the room left)
           readonly property bool hasContent: cellCol.implicitHeight > 0 || (fills && root.sectionShown(sid))
@@ -4429,11 +4490,15 @@ Item {
           readonly property real pad: { var v = root.setting(sid, "pad"); return typeof v === "number" ? v : (card ? 10 : 0) }
           readonly property string valign: root.setting(sid, "align") || "top"
           readonly property real contentH: hasContent ? cellCol.implicitHeight + 2 * pad : 0
-          Layout.alignment: valign === "middle" ? Qt.AlignVCenter : valign === "bottom" ? Qt.AlignBottom : Qt.AlignTop
-          Layout.preferredWidth: hasContent ? Math.max(0, win.sectionSpan(sid) * (laneW + win.gridGap) / win.gridCols - win.gridGap) : 0
-          Layout.preferredHeight: contentH
-          Layout.minimumHeight: fills ? contentH : 0
-          Layout.fillHeight: fills
+          // its rows: as many as the content needs (rounded up), or the ones it was given
+          readonly property int fitRows: GridModel.fitRows(contentH, win.rowUnit)
+          readonly property int rows: !hasContent ? 0 : gp.rowSpan > 0 ? gp.rowSpan : fitRows
+          readonly property var at: seg && seg.mode === "grid" ? seg.lay.pos[sid] || null : null
+          readonly property bool scrolls: !!at && gp.rowSpan > 0
+          x: at ? GridModel.colX(at.c, seg.width, win.gridCols) : 0
+          y: at ? Math.round(at.r * win.rowUnit) : 0
+          width: !seg ? 0 : seg.mode === "grid" ? GridModel.spanWidth(gp.span, seg.width, win.gridCols) : seg.width
+          height: at ? Math.round((at.r + at.n) * win.rowUnit) - y - win.gridGap : (seg && seg.mode === "fill" ? seg.height : (seg && seg.mode === "grid" ? 0 : contentH))
           Rectangle {
             visible: cell.card && cell.hasContent
             anchors.fill: parent
@@ -4442,12 +4507,28 @@ Item {
             border.width: 1
             border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.09)
           }
-          ColumnLayout {
-            id: cellCol
+          Flickable {
+            id: cellFlick
             x: cell.pad; y: cell.pad
             width: Math.max(0, cell.width - 2 * cell.pad)
-            height: cell.fills ? Math.max(implicitHeight, cell.height - 2 * cell.pad) : implicitHeight
-            spacing: mainCol.spacing
+            height: Math.max(0, cell.height - 2 * cell.pad)
+            contentWidth: width
+            contentHeight: cellCol.height
+            // wheel only, so dragging apps and sections keeps working
+            interactive: cell.scrolls && contentHeight > height + 1
+            acceptedButtons: Qt.NoButton
+            boundsBehavior: Flickable.StopAtBounds
+            clip: cell.scrolls
+            onInteractiveChanged: if (!interactive) contentY = 0
+            ColumnLayout {
+              id: cellCol
+              width: cellFlick.width
+              // in its rows: at the top, middle or bottom (with room to spare)
+              readonly property real spare: cell.scrolls || cell.fills ? 0 : Math.max(0, cellFlick.height - implicitHeight)
+              y: cell.valign === "middle" ? Math.round(spare / 2) : cell.valign === "bottom" ? spare : 0
+              height: cell.fills ? Math.max(implicitHeight, cellFlick.height) : implicitHeight
+              spacing: mainCol.spacing
+            }
           }
         }
       }
@@ -4458,13 +4539,9 @@ Item {
         }
         return win.laneCells[id]
       }
-      function lane(i) {
-        while (win.lanePool.length <= i) {
-          var l = laneComp.createObject(slotParking)
-          l.filler.parent = slotParking
-          win.lanePool = win.lanePool.concat([l])
-        }
-        return win.lanePool[i]
+      function segment(i) {
+        while (win.segPool.length <= i) win.segPool = win.segPool.concat([segComp.createObject(slotParking)])
+        return win.segPool[i]
       }
 
       // where the separator above the bottom row is in the window (the overlays
@@ -4486,37 +4563,44 @@ Item {
         win.trimmedIds.forEach(function(id) { if (blocks[id]) { trimmed[id] = { parts: blocks[id], box: win.trimBox(id) }; blocks[id] = [trimmed[id].box] } })
         var items = []
         var pinned = {}   // id -> its parts, drawn in its holder above the column
-        var lanes = []    // [{ lane, cells: [{ cell, parts }] }]
-        var open = null, used = 0, stretchAt = -1, bottomAt = -1
-        function closeLane() {
-          if (!open) return
-          var l = { lane: win.lane(lanes.length), cells: open.map(function(id) { return { cell: win.laneCell(id), parts: blocks[id] } }) }
-          lanes.push(l)
-          if (open.indexOf("bottom") !== -1) bottomAt = items.length
-          items.push(l.lane)
-          if (open.indexOf("apps") !== -1) stretchAt = items.length
-          open = null; used = 0
+        var segs = []     // [{ seg, mode, ids }]
+        var open = null, stretchAt = -1, bottomAt = -1
+        function addSeg(mode, ids) {
+          var s = { seg: win.segment(segs.length), mode: mode, ids: ids }
+          segs.push(s)
+          if (mode === "row") bottomAt = items.length
+          items.push(s.seg)
+          if (mode === "fill") stretchAt = items.length
         }
-        root.sectionOrder.forEach(function(id) {
+        function closeGrid() { if (open) addSeg("grid", open); open = null }
+        root.layoutOrder.forEach(function(id) {
           if (!blocks[id]) return
           if (win.pinsOn && win.pinnedIds.indexOf(id) !== -1) {
-            closeLane()
+            closeGrid()
             var pp = win.pinParts(id)
             items.push(pp.slot)
             pinned[id] = { parts: blocks[id], holder: pp.holder }
             return
           }
-          // hidden: no room in a lane, just parked (invisible) in the column
+          // hidden: no room on the grid, just parked (invisible) in the column
           if (!(root.sectionShown(id) || root.editing)) { blocks[id].forEach(function(it) { items.push(it) }); return }
-          var sp = win.sectionSpan(id)
-          if (open && used + sp > win.gridCols) closeLane()
+          // the app list and the bottom row take every column, in a segment of their own
+          if (id === "apps" || id === "bottom") { closeGrid(); addSeg(id === "apps" ? "fill" : "row", [id]); return }
           open = open || []
-          open.push(id); used += sp
-          if (used >= win.gridCols) closeLane()
+          open.push(id)
         })
-        closeLane()
+        closeGrid()
         // the stretch goes where the app list ends (else just above the bottom row)
         items.splice(stretchAt >= 0 ? stretchAt : (bottomAt >= 0 ? bottomAt : items.length), 0, laneStretch)
+        // which sections each segment holds (it places its cells itself)
+        segs.forEach(function(s) {
+          s.seg.mode = s.mode
+          if (JSON.stringify(s.seg.ids) !== JSON.stringify(s.ids)) s.seg.ids = s.ids
+        })
+        function partsIn(id) {
+          var c = win.laneCells[id], cc = c ? c.col.children : []
+          return !!c && blocks[id].length === cc.length && blocks[id].every(function(it, j) { return cc[j] === it })
+        }
         var current = []
         for (var i = 0; i < mainCol.children.length; i++) current.push(mainCol.children[i])
         var holdersOk = Object.keys(pinned).every(function(id) {
@@ -4527,39 +4611,34 @@ Item {
           var c = trimmed[id].box.col.children
           return trimmed[id].parts.length === c.length && trimmed[id].parts.every(function(it, k) { return c[k] === it })
         })
-        var lanesOk = lanes.every(function(l) {
-          var c = l.lane.children
-          if (c.length !== l.cells.length + 1 || c[c.length - 1] !== l.lane.filler) return false
-          return l.cells.every(function(x, k) {
-            var cc = x.cell.col.children
-            return c[k] === x.cell && x.parts.length === cc.length && x.parts.every(function(it, j) { return cc[j] === it })
-          })
+        var cellsOk = segs.every(function(s) {
+          return s.ids.every(function(id) { return partsIn(id) && win.laneCells[id].parent === s.seg })
         })
-        var same = lanesOk && boxesOk && holdersOk && items.length === current.length && items.every(function(it, k) { return current[k] === it })
+        var same = cellsOk && boxesOk && holdersOk && items.length === current.length && items.every(function(it, k) { return current[k] === it })
         if (same) return
         // placeholders and trim boxes no longer used go back out of the column
         for (var sid in win.pinSlots) if (items.indexOf(win.pinSlots[sid]) === -1) win.pinSlots[sid].parent = slotParking
         for (var bid in win.trimBoxes) if (!trimmed[bid]) win.trimBoxes[bid].parent = slotParking
         var usedCells = {}
-        lanes.forEach(function(l) { l.cells.forEach(function(x) { usedCells[x.cell.sid] = true }) })
+        segs.forEach(function(s) { s.ids.forEach(function(id) { usedCells[id] = true }) })
         for (var cid in win.laneCells) if (!usedCells[cid]) win.laneCells[cid].parent = slotParking
-        for (var li = lanes.length; li < win.lanePool.length; li++) win.lanePool[li].parent = slotParking
+        for (var si = segs.length; si < win.segPool.length; si++) win.segPool[si].parent = slotParking
         laneStretch.parent = slotParking
         // a trimmed section's parts into its box first (the box may then be placed or pinned)
         for (var tid in trimmed) {
           trimmed[tid].parts.forEach(function(it) { it.parent = null })
           trimmed[tid].parts.forEach(function(it) { it.parent = trimmed[tid].box.col })
         }
-        // a lane's sections into their cells, the cells into the lane
-        lanes.forEach(function(l) {
-          l.cells.forEach(function(x) {
-            x.parts.forEach(function(it) { it.parent = null })
-            x.parts.forEach(function(it) { it.parent = x.cell.col })
+        // a segment's sections into their cells, the cells into the segment
+        segs.forEach(function(s) {
+          s.ids.forEach(function(id) {
+            var c = win.laneCell(id)
+            if (!partsIn(id)) {
+              blocks[id].forEach(function(it) { it.parent = null })
+              blocks[id].forEach(function(it) { it.parent = c.col })
+            }
+            if (c.parent !== s.seg) c.parent = s.seg
           })
-          l.cells.forEach(function(x) { x.cell.parent = null })
-          l.lane.filler.parent = null
-          l.cells.forEach(function(x) { x.cell.parent = l.lane })
-          l.lane.filler.parent = l.lane
         })
         items.forEach(function(it) { it.parent = null })
         items.forEach(function(it) { it.parent = mainCol })
@@ -4573,6 +4652,55 @@ Item {
       Connections {
         target: root
         function onSectionOrderChanged() { Qt.callLater(win.applySectionOrder) }
+      }
+
+      // "+ Add section": once the new section has loaded (and so has a height),
+      // the editing sidebar moves it into the first free spot that fits it, half
+      // width if it can be; with no such gap it stays full width at the end.
+      // Not an edit of its own: Undo takes back the add and the move together.
+      Timer {
+        id: placeNewTimer
+        interval: 250
+        repeat: true
+        running: win.editHere && root.newPlacing !== ""
+        property int tries: 0
+        onRunningChanged: tries = 0
+        onTriggered: {
+          var c = win.laneCells[root.newPlacing]
+          if ((!c || !c.hasContent) && ++tries < 20) return
+          if (c && c.hasContent) win.placeNew(root.newPlacing, c)
+          root.newPlacing = ""
+        }
+      }
+      function placeNew(id, cell) {
+        if (!win.halfOk(id) || win.gridCols < 2) return
+        var span = Math.max(1, Math.floor(win.gridCols / 2))
+        var rows = cell.fitRows
+        var segs = []
+        for (var i = 0; i < mainCol.children.length; i++) {
+          var s = mainCol.children[i]
+          if (s.isGridSeg === true && s.mode === "grid") segs.push(s)
+        }
+        for (var j = 0; j < segs.length; j++) {
+          var ids = segs[j].ids.filter(function(x) { return x !== id })
+          var lay = GridModel.pack(ids.map(function(x) {
+            var lc = win.laneCells[x]
+            return lc ? { id: x, col: lc.gp.col, span: lc.gp.span, rows: lc.rows } : { id: x, col: 0, span: 1, rows: 0 }
+          }), win.gridCols)
+          var gap = GridModel.findGap(lay, win.gridCols, span, rows)
+          if (!gap) continue
+          var at = GridModel.indexFor(ids, lay.pos, gap.r, gap.c)
+          var order = root.sectionOrder.filter(function(x) { return x !== id })
+          var k = at < ids.length ? order.indexOf(ids[at]) : order.indexOf(ids[ids.length - 1]) + 1
+          order.splice(k, 0, id)
+          var next = JSON.parse(JSON.stringify(root.userSettings))
+          next.order = order
+          next[id] = next[id] || {}
+          next[id].col = gap.c
+          next[id].colSpan = span
+          root.userSettings = next
+          return
+        }
       }
 
       // -- edit mode: a labelled outline on each section; clicking one picks it --
@@ -4590,50 +4718,76 @@ Item {
         property real grabY: 0
         property real dragX: 0
         property real grabX: 0
-        property int dropIndex: -1
         property bool dropHide: false     // dragged past the sidebar's edge
-        property string dropId: ""        // the section it'd land next to …
-        property bool dropAfter: false    // … after it rather than before
-        // the nearest outline; beside a part-width one it's left/right, else above/below
-        function dropAt(p) {
-          var others = root.sectionOrder.filter(function(id) { return id !== editOverlay.dragId && editOverlay.boxes[id] })
-          var best = -1, bestD = 1e9
-          for (var i = 0; i < others.length; i++) {
-            var b = editOverlay.boxes[others[i]]
-            var dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w))
-            var dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.h))
-            var d = dx + dy * 3
-            if (d < bestD) { bestD = d; best = i }
+        // the layout as the drag began: where it lands is worked out against this,
+        // so the sections moving aside under the pointer don't change it
+        property var startBoxes: ({})
+        property var startPlaces: ({})
+        property var startOrder: []
+        function startDrag(id) {
+          editOverlay.startBoxes = JSON.parse(JSON.stringify(editOverlay.boxes))
+          editOverlay.startOrder = root.sectionOrder.slice()
+          var places = {}
+          for (var k in editOverlay.startBoxes) { var c = win.laneCells[k]; if (c) places[k] = { col: c.gp.col, span: c.gp.span } }
+          editOverlay.startPlaces = places
+          editOverlay.dragId = id
+        }
+        // Where the dragged section would land, shown live as the whole layout:
+        // dropped on a section as wide as it, the two trade places; on any other,
+        // it goes before or after that one, in the column under the dragged outline.
+        function previewMove(p) {
+          var id = editOverlay.dragId
+          var me = editOverlay.startPlaces[id]
+          if (!me) return
+          var o = mainCol.mapToItem(editOverlay, 0, 0)
+          var cols = win.gridCols
+          var pitch = GridModel.colWidth(mainCol.width, cols) + win.gridGap
+          var sb = editOverlay.startBoxes[id]
+          var mid = p.x - editOverlay.grabX + (sb ? sb.w / 2 : 0) - o.x
+          var col = Math.max(0, Math.min(cols - me.span, Math.round((mid - GridModel.spanWidth(me.span, mainCol.width, cols) / 2) / pitch)))
+          var hit = "", near = "", nearD = 1e9
+          for (var k in editOverlay.startBoxes) {
+            if (k === id) continue
+            var b = editOverlay.startBoxes[k]
+            if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { hit = k; break }
+            var d = Math.max(b.x - p.x, 0, p.x - (b.x + b.w)) + Math.max(b.y - p.y, 0, p.y - (b.y + b.h)) * 3
+            if (d < nearD) { nearD = d; near = k }
           }
-          if (best < 0) { editOverlay.dropId = ""; return -1 }
-          var bb = editOverlay.boxes[others[best]]
-          var after = win.sectionSpan(others[best]) < win.gridCols ? p.x > bb.x + bb.w / 2 : p.y > bb.y + bb.h / 2
-          editOverlay.dropId = others[best]; editOverlay.dropAfter = after
-          return best + (after ? 1 : 0)
+          var target = null
+          if (hit) {
+            var hb = editOverlay.startBoxes[hit], hp = editOverlay.startPlaces[hit]
+            if (win.isSizable(hit) && hp && hp.span === me.span) { target = { swap: hit }; col = hp.col }
+            else target = hit === "bottom" || p.y < hb.y + hb.h / 2 ? { before: hit } : { after: hit }
+          } else if (near) {
+            var nb = editOverlay.startBoxes[near]
+            var before = p.y < nb.y || (p.y <= nb.y + nb.h && p.x < nb.x)
+            target = before || near === "bottom" ? { before: near } : { after: near }
+          }
+          if (!target) { root.gridPreview = null; return }
+          var m = GridModel.moveTo(editOverlay.startOrder, id, me.col, target, col)
+          var places = {}
+          // stacked (too narrow for columns): only the order changes
+          if (!win.gridStacked) for (var c in m.cols) places[c] = { col: m.cols[c] }
+          root.gridPreview = { order: m.order, places: places }
         }
         function finishDrag() {
           var id = editOverlay.dragId
-          var idx = editOverlay.dropIndex
           var hide = editOverlay.dropHide
+          var pv = root.gridPreview
           editOverlay.dragId = ""
-          editOverlay.dropIndex = -1
           editOverlay.dropHide = false
-          editOverlay.dropId = ""
+          root.gridPreview = null
           if (!id) return
           if (hide) { root.removeSection(id); return }
-          if (idx < 0) return
-          var order = root.sectionOrder.filter(function(x) { return x !== id })
-          // the index counts sections with outlines; map it onto the full order
-          var shown = order.filter(function(x) { return editOverlay.boxes[x] })
-          var before = idx < shown.length ? shown[idx] : null
-          var at = before ? order.indexOf(before) : order.length
-          order.splice(at, 0, id)
-          // one write: the new order, and a hidden section dropped back in shows again
+          if (!pv || !pv.order) return
+          // one write: the new order and columns, and a hidden section dropped back in shows again
           var next = JSON.parse(JSON.stringify(root.userSettings))
-          next.order = order
+          next.order = pv.order
+          for (var k in pv.places) { next[k] = next[k] || {}; for (var key in pv.places[k]) next[k][key] = pv.places[k][key] }
           if (root.setting(id, "show") === false) { next[id] = next[id] || {}; next[id].show = true }
-          root.saveSettings(next)
+          if (JSON.stringify(next) !== JSON.stringify(root.userSettings)) root.saveSettings(next)
         }
+        function cancelDrag() { editOverlay.dragId = ""; editOverlay.dropHide = false; root.gridPreview = null }
         Rectangle {
           readonly property var bottomBox: editOverlay.boxes["bottom"]
           visible: !!bottomBox && editOverlay.dragId === "" && root.editSection === ""
@@ -4652,18 +4806,53 @@ Item {
             font.family: root.fontFamily; font.pixelSize: 9; font.letterSpacing: 1 }
           MouseArea { id: addMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.addOpen = !root.addOpen }
         }
-        // where the dragged section will land: a line on that side of its neighbour
-        Rectangle {
-          readonly property var b: editOverlay.boxes[editOverlay.dropId]
-          readonly property bool side: !!b && win.sectionSpan(editOverlay.dropId) < win.gridCols
-          visible: editOverlay.dragId !== "" && !editOverlay.dropHide && !!b
-          z: 5
-          radius: 1
-          color: root.foreground
-          x: !b ? 0 : side ? (editOverlay.dropAfter ? b.x + b.w + 1 : b.x - 3) : b.x + 2
-          y: !b ? 0 : side ? b.y : (editOverlay.dropAfter ? b.y + b.h + 3 : b.y - 5)
-          width: !b ? 0 : side ? 2 : b.w - 4
-          height: !b ? 0 : side ? b.h : 2
+        // where the dragged section will land: its cell in the previewed layout
+        Canvas {
+          id: dropTarget
+          readonly property var b: editOverlay.dragId !== "" ? editOverlay.boxes[editOverlay.dragId] : null
+          visible: !!b && !editOverlay.dropHide
+          z: 3
+          x: b ? b.x : 0
+          y: b ? b.y : 0
+          width: b ? b.w : 0
+          height: b ? b.h : 0
+          onWidthChanged: requestPaint()
+          onHeightChanged: requestPaint()
+          onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            ctx.fillStyle = Qt.rgba(root.urgent.r, root.urgent.g, root.urgent.b, 0.18)
+            ctx.strokeStyle = root.urgent
+            ctx.lineWidth = 1.5
+            ctx.setLineDash([5, 3])
+            var r = 8, w = width - 1, h = height - 1
+            ctx.beginPath()
+            ctx.moveTo(r + 0.5, 0.5); ctx.lineTo(w - r, 0.5); ctx.arcTo(w, 0.5, w, r, r)
+            ctx.lineTo(w, h - r); ctx.arcTo(w, h, w - r, h, r)
+            ctx.lineTo(r + 0.5, h); ctx.arcTo(0.5, h, 0.5, h - r, r)
+            ctx.lineTo(0.5, r); ctx.arcTo(0.5, 0.5, r + 0.5, 0.5, r)
+            ctx.fill()
+            ctx.stroke()
+          }
+        }
+        // the grid's columns, faintly, while a section is moved or resized
+        Item {
+          id: gridGuide
+          readonly property point o: { var d = mainCol.width + mainCol.height + sideFlick.contentY + editOverlay.height; return mainCol.mapToItem(editOverlay, 0, 0) }
+          visible: editOverlay.dragId !== "" || !!root.gridPreview
+          x: o.x
+          width: mainCol.width; height: editOverlay.height
+          Repeater {
+            model: win.gridCols
+            Rectangle {
+              required property int index
+              x: GridModel.colX(index, gridGuide.width, win.gridCols)
+              width: GridModel.colWidth(gridGuide.width, win.gridCols)
+              height: gridGuide.height
+              radius: 3
+              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.03)
+            }
+          }
         }
         // each section's extent, from the items that make it up
         function boxFor(items) {
@@ -4714,6 +4903,15 @@ Item {
             readonly property bool dragged: editOverlay.dragId === modelData.id
             // one at a time: while a section's settings are open, the others rest
             readonly property bool locked: root.editSection !== "" && !picked
+            readonly property var cell: win.laneCells[modelData.id] || null
+            readonly property bool resizing: !!root.gridPreview && root.gridPreview.resize === modelData.id
+            readonly property bool isNew: root.newSection === modelData.id
+            // its grid handles: the bottom edge (rows) and the inner side edge (columns)
+            readonly property bool sizable: win.isSizable(modelData.id) && !dragged && !locked && editOverlay.dragId === "" && !!cell
+            // (from the saved place, not the preview: a handle mustn't move sides mid-drag)
+            readonly property var saved: GridModel.place(root.userSettings[modelData.id], win.gridCols)
+            readonly property string sideEdge: !cell || win.gridCols < 2 ? ""
+              : (saved.col > 0 && saved.col + saved.span >= win.gridCols ? "left" : "right")
             visible: !!box
             x: dragged ? editOverlay.dragX - editOverlay.grabX : (box ? box.x : 0)
             y: dragged ? editOverlay.dragY - editOverlay.grabY : (box ? box.y : 0)
@@ -4749,6 +4947,103 @@ Item {
               color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.04)
               border.width: 2
               border.color: root.foreground
+            }
+            // being resized (the live outline of its new size), or just added
+            Rectangle {
+              anchors.fill: parent
+              visible: ebox.resizing || ebox.isNew
+              z: 1
+              radius: 8
+              color: ebox.resizing ? Qt.rgba(root.urgent.r, root.urgent.g, root.urgent.b, 0.18) : "transparent"
+              border.width: 1.5
+              border.color: root.urgent
+            }
+            Rectangle {
+              visible: ebox.resizing && !!ebox.cell
+              z: 6
+              anchors.right: parent.right; anchors.bottom: parent.bottom
+              anchors.rightMargin: 6; anchors.bottomMargin: 6
+              width: sizeText.implicitWidth + 10; height: 15; radius: 3
+              color: root.urgent
+              Text { id: sizeText; anchors.centerIn: parent; textFormat: Text.PlainText
+                text: ebox.cell ? ebox.cell.gp.span + " × " + ebox.cell.rows : ""
+                color: root.background; font.family: root.fontFamily; font.pixelSize: 9; font.bold: true }
+            }
+            Rectangle {
+              visible: ebox.isNew && !ebox.dragged
+              z: 3
+              x: parent.width - width - 30
+              y: -7
+              width: newText.implicitWidth + 8; height: 13; radius: 3
+              color: root.urgent
+              Text { id: newText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "NEW"; color: root.background; font.family: root.fontFamily; font.pixelSize: 8; font.bold: true }
+            }
+            // resize handles: drag to snap the size to whole cells (saved on release)
+            Repeater {
+              model: !ebox.sizable ? [] : ebox.sideEdge ? ["bottom", ebox.sideEdge] : ["bottom"]
+              Rectangle {
+                id: gridHandle
+                required property string modelData
+                readonly property string sid: ebox.modelData.id
+                readonly property bool vertical: modelData === "bottom"
+                readonly property bool hot: ghMouse.containsMouse || ghMouse.pressed
+                z: 5
+                width: vertical ? 22 : 6
+                height: vertical ? 6 : 18
+                radius: 3
+                // on the section's edge (the outline sits 6 px outside it, 5 px beside a part-width one)
+                x: vertical ? (parent.width - width) / 2 - (ebox.picked && win.isTrimmable(sid) ? 44 : 0) : modelData === "left" ? 5 - width / 2 : parent.width - 5 - width / 2
+                y: vertical ? parent.height - 6 - height / 2 : (parent.height - height) / 2
+                color: hot || ebox.resizing ? root.urgent : root.foreground
+                MouseArea {
+                  id: ghMouse
+                  anchors.fill: parent
+                  anchors.margins: -5
+                  hoverEnabled: true
+                  preventStealing: true
+                  cursorShape: gridHandle.vertical ? Qt.SizeVerCursor : Qt.SizeHorCursor
+                  property point startP
+                  property var start: null
+                  onPressed: function(mouse) {
+                    var c = win.laneCells[gridHandle.sid]
+                    if (!c) return
+                    startP = mapToItem(editOverlay, mouse.x, mouse.y)
+                    start = { col: c.gp.col, span: c.gp.span, rows: Math.max(1, c.rows) }
+                    root.gridPreview = { resize: gridHandle.sid, places: {} }
+                  }
+                  onPositionChanged: function(mouse) {
+                    if (!pressed || !start) return
+                    var p = mapToItem(editOverlay, mouse.x, mouse.y)
+                    var place = {}
+                    if (gridHandle.vertical) {
+                      place.rowSpan = Math.max(1, start.rows + Math.round((p.y - startP.y) / win.rowUnit))
+                    } else {
+                      var pitch = GridModel.colWidth(mainCol.width, win.gridCols) + win.gridGap
+                      var d = Math.round((p.x - startP.x) / pitch)
+                      if (gridHandle.modelData === "right") {
+                        place.col = start.col
+                        place.colSpan = Math.max(1, Math.min(win.gridCols - start.col, start.span + d))
+                      } else {
+                        place.col = Math.max(0, Math.min(start.col + start.span - 1, start.col + d))
+                        place.colSpan = start.col + start.span - place.col
+                      }
+                    }
+                    var places = {}; places[gridHandle.sid] = place
+                    root.gridPreview = { resize: gridHandle.sid, places: places }
+                  }
+                  onReleased: {
+                    var pv = root.gridPreview
+                    root.gridPreview = null
+                    var place = pv && pv.places ? pv.places[gridHandle.sid] : null
+                    if (!place || !start) return
+                    var changed = gridHandle.vertical ? (place.rowSpan !== root.gridSec(gridHandle.sid).rowSpan)
+                                                      : (place.col !== start.col || place.colSpan !== start.span)
+                    if (changed) root.setPlace(gridHandle.sid, place)
+                    start = null
+                  }
+                  onCanceled: { root.gridPreview = null; start = null }
+                }
+              }
             }
             // the label, sitting on the outline
             Rectangle {
@@ -4852,17 +5147,18 @@ Item {
                   moved = true
                   editOverlay.grabY = pressY
                   editOverlay.grabX = pressX
-                  editOverlay.dragId = ebox.modelData.id
+                  editOverlay.startDrag(ebox.modelData.id)
                   root.editSection = ebox.modelData.id
                 }
                 if (!ebox.dragged) return
                 editOverlay.dragY = p.y
                 editOverlay.dragX = p.x
                 editOverlay.dropHide = ebox.modelData.id !== "bottom" && p.x > editOverlay.width + 12
-                editOverlay.dropIndex = editOverlay.dropHide ? -1 : editOverlay.dropAt(p)
+                if (editOverlay.dropHide) root.gridPreview = null
+                else editOverlay.previewMove(p)
               }
               onReleased: if (ebox.dragged) editOverlay.finishDrag()
-              onCanceled: { editOverlay.dragId = ""; editOverlay.dropIndex = -1; editOverlay.dropHide = false; editOverlay.dropId = "" }
+              onCanceled: editOverlay.cancelDrag()
               onClicked: if (!moved) root.editSection = ebox.modelData.id
             }
           }
@@ -5068,35 +5364,44 @@ Item {
             MouseArea { id: plusMouse; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: srow.changed(Math.min(srow.max, srow.value + srow.step)) } }
         }
       }
-      // Height: fit the content, fit it up to a limit, or a fixed height; the
-      // last two scroll what doesn't fit
-      component HeightRows: ColumnLayout {
-        id: hrows
+      // A section's size on the grid: its width in columns, and its height: fit
+      // the content (in whole rows) or a set number of rows, scrolling what
+      // doesn't fit. The same as dragging the outline's edges.
+      component SizeRows: ColumnLayout {
+        id: srows
         property string sid: ""
-        property real fullH: 0          // the section's content height now
-        readonly property string mode: root.heightMode(sid)
+        readonly property var cell: win.laneCells[sid] || null
+        readonly property var place: GridModel.place(root.userSettings[sid], root.gridCols)
         Layout.fillWidth: true
         spacing: 6
         OptRow {
+          visible: root.gridCols > 1
+          label: "Width"
+          options: { var o = []; for (var i = 1; i < root.gridCols; i++) o.push([i, i + (i === 1 ? " column" : " columns")]); o.push([root.gridCols, "full"]); return o }
+          current: srows.place.span
+          onPicked: function(v) { root.setPlace(srows.sid, { colSpan: v, col: Math.min(srows.place.col, root.gridCols - v) }) }
+        }
+        OptRow {
           label: "Height"
-          options: [["auto", "fit content"], ["max", "up to"], ["fixed", "fixed"]]
-          current: hrows.mode
+          options: [["fit", "fit content"], ["rows", "set"]]
+          current: srows.place.rowSpan > 0 ? "rows" : "fit"
           onPicked: function(v) {
-            // starting a set height: begin from what it is now
-            var px = root.setting(hrows.sid, "heightPx") || root.setting(hrows.sid, "maxH") || Math.round(hrows.fullH / 10) * 10
-            root.setHeight(hrows.sid, v, px || 200)
+            if (v === "fit") root.setPlace(srows.sid, { rowSpan: null })
+            else if (srows.place.rowSpan === 0) root.setPlace(srows.sid, { rowSpan: Math.max(1, srows.cell ? srows.cell.rows : 2) })
           }
         }
         StepRow {
-          visible: hrows.mode !== "auto"
-          label: hrows.mode === "fixed" ? "Fixed height" : "Max height"
-          value: root.heightPx(hrows.sid); step: 10; min: 40; max: 1200; suffix: " px"
-          onChanged: function(v) { root.setHeight(hrows.sid, hrows.mode, v) }
+          visible: srows.place.rowSpan > 0
+          label: "Rows"
+          value: srows.place.rowSpan; step: 1; min: 1; max: 80
+          onChanged: function(v) { root.setPlace(srows.sid, { rowSpan: v }) }
         }
         Text {
-          visible: hrows.mode !== "auto"
           Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-          text: hrows.mode === "fixed" ? "Always this tall. Content that doesn't fit scrolls." : "Fits the content up to this height, then scrolls."
+          text: (srows.place.rowSpan > 0 ? GridModel.heightOf(srows.place.rowSpan, win.rowUnit) + " px tall. Content that doesn't fit scrolls. "
+                                         : "As many rows as its content needs. ")
+                + "Drag the outline's bottom or side edge to resize, its middle to move."
+                + (win.gridStacked && root.gridCols > 1 ? " (The sidebar is too narrow for columns now, so sections stack.)" : "")
           color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
         }
       }
@@ -5558,7 +5863,6 @@ Item {
               OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting(root.editSection, "show") !== false; onPicked: function(v) { root.setSetting(root.editSection, "show", v) } }
               OptRow { label: "Title"; options: parent.parent.onOff; current: root.setting(root.editSection, "title") === true; onPicked: function(v) { root.setSetting(root.editSection, "title", v) } }
               OptRow { label: "Fit"; options: [["squeeze", "squeeze"], ["shrink", "shrink"]]; current: root.setting(root.editSection, "fit") === "shrink" ? "shrink" : "squeeze"; onPicked: function(v) { root.setSetting(root.editSection, "fit", v) } }
-              HeightRows { sid: root.editSection; fullH: win.sectionFullH(root.editSection) }
               // cut blank space (or unwanted bits) off the top / bottom; also by dragging the outline's edge handles
               StepRow { label: "Trim top"; value: root.cropOf(root.editSection, "top"); step: 4; min: 0; max: 600; suffix: " px"; onChanged: function(v) { root.saveCrop(root.editSection, v, root.cropOf(root.editSection, "bottom")) } }
               StepRow { label: "Trim bottom"; value: root.cropOf(root.editSection, "bottom"); step: 4; min: 0; max: 600; suffix: " px"; onChanged: function(v) { root.saveCrop(root.editSection, root.cropOf(root.editSection, "top"), v) } }
@@ -5780,25 +6084,18 @@ Item {
               Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "Reports are saved in ~/.local/state/jake.sidebar/bug-reports. With GitHub on, each one also becomes an issue on the sidebar's repo (screenshots go on its bug-reports branch), so anyone who can see the repo can see them. Typed characters are only ever logged as <text>. Keybinding: Super+Alt+B (hypr/binds.lua)."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
 
-            // every section but the app list and the bottom row: its width on the grid
+            // every section but the app list and the bottom row: its size on the grid
             EdHeading { visible: efCol.secMode; text: "LAYOUT" }
-            OptRow {
-              visible: efCol.secMode
-              label: "Width"
-              options: [[3, "1/4"], [4, "1/3"], [6, "1/2"], [8, "2/3"], [9, "3/4"], [12, "full"]]
-              current: [3, 4, 6, 8, 9, 12].indexOf(root.setting(root.editSection, "span")) !== -1 ? root.setting(root.editSection, "span") : 12
-              onPicked: function(v) { root.setSetting(root.editSection, "span", v) }
-            }
+            SizeRows { visible: efCol.secMode && win.isSizable(root.editSection); sid: root.editSection }
             Text {
-              visible: efCol.secMode
+              visible: efCol.secMode && win.isSizable(root.editSection) && root.setting(root.editSection, "pinned") === true
               Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-              text: root.setting(root.editSection, "pinned") === true ? "Pinned sections take the full width, without card or padding, once editing ends."
-                    : "Sections that fit side by side share a row; drag one to either side of another to pair them."
+              text: "Pinned sections take the full width, without card or padding, once editing ends."
               color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
             }
             OptRow {
               visible: efCol.secMode
-              label: "Align in row"
+              label: "Align in rows"
               options: [["top", "top"], ["middle", "middle"], ["bottom", "bottom"]]
               current: root.setting(root.editSection, "align") || "top"
               onPicked: function(v) { root.setSetting(root.editSection, "align", v) }
@@ -5817,22 +6114,18 @@ Item {
               step: 2; min: 0; max: 32; suffix: " px"
               onChanged: function(v) { root.setSetting(root.editSection, "pad", v) }
             }
-            // the app list: height (it isn't trimmed, so it has its own rows)
-            HeightRows { visible: efCol.secMode && root.editSection === "apps"; sid: "apps"; fullH: appList.contentHeight }
             Text {
               visible: efCol.secMode && root.editSection === "apps"
               Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-              text: "Fit content also stretches the list down to the bottom row."
+              text: "The app list spans every column and takes the room that's left, down to the bottom row; it scrolls with the sidebar."
               color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
             }
             Text {
               visible: efCol.secMode && root.editSection === "bottom"
               Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-              text: "The bottom row is one row of icons, so it has no height setting."
+              text: "The bottom row is one row of icons across the sidebar, pinned to its bottom edge, so it has no size setting."
               color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
             }
-            // built-in sections: height (widget sections have it in their own panel above)
-            HeightRows { visible: efCol.secMode && win.isTrimmable(root.editSection) && win.isSizable(root.editSection); sid: root.editSection; fullH: win.sectionFullH(root.editSection) }
             // built-in sections: trim (widget sections have it in their own panel above)
             StepRow { visible: efCol.secMode && win.isTrimmable(root.editSection); label: "Trim top"; value: root.cropOf(root.editSection, "top"); step: 2; min: 0; max: 400; suffix: " px"; onChanged: function(v) { root.saveCrop(root.editSection, v, root.cropOf(root.editSection, "bottom")) } }
             StepRow { visible: efCol.secMode && win.isTrimmable(root.editSection); label: "Trim bottom"; value: root.cropOf(root.editSection, "bottom"); step: 2; min: 0; max: 400; suffix: " px"; onChanged: function(v) { root.saveCrop(root.editSection, root.cropOf(root.editSection, "top"), v) } }
@@ -5882,6 +6175,34 @@ Item {
             OptRow { label: "Auto-hide"; options: [[true, "on"], [false, "off"]]; current: root.setting("general", "autohide"); onPicked: function(v) { root.setSetting("general", "autohide", v) } }
             OptRow { visible: root.setting("general", "autohide") === true; Layout.leftMargin: 12; label: "› When it appears"; options: [["float", "over windows"], ["push", "push windows"]]; current: root.setting("general", "autohideMode"); onPicked: function(v) { root.setSetting("general", "autohideMode", v) } }
             OptRow { visible: root.setting("general", "autohide") === true; Layout.leftMargin: 12; label: "› Hidden edge"; options: [["show", "show"], ["hide", "hide"]]; current: root.setting("general", "autohideEdge"); onPicked: function(v) { root.setSetting("general", "autohideEdge", v) } }
+            // the grid the sections sit on: its columns, and rows that split the column's height
+            EdHeading { text: "GRID · " + root.gridCols + " × " + win.gridRowCount }
+            StepRow { label: "Columns"; value: root.gridCols; step: 1; min: 1; max: GridModel.MAX_COLS; onChanged: function(v) { root.setGridCols(v) } }
+            Text {
+              Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+              text: "1–" + GridModel.MAX_COLS + " · each column " + Math.floor(GridModel.colWidth(mainCol.width, root.gridCols)) + " px at this width"
+                    + (win.gridStacked && root.gridCols > 1 ? ". Too narrow for columns now: sections stack until the sidebar is wider." : "")
+              color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
+            }
+            StepRow { label: "Rows"; value: win.gridRowCount; step: 1; min: 4; max: Math.max(4, GridModel.rowsIn(win.gridH, 8)); onChanged: function(v) { root.setGridRows(v) } }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                text: root.gridRows > 0 ? "Rows split the column's height · " + Math.floor(win.rowUnit) + " px each"
+                                        : "20 px rows (the default) · " + win.gridRowCount + " fit the column's height"
+                color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
+              }
+              Text {
+                visible: root.gridRows > 0
+                Layout.alignment: Qt.AlignTop
+                textFormat: Text.PlainText; text: "20 px rows"
+                color: rowsResetMouse.containsMouse ? root.foreground : root.dim
+                font.family: root.fontFamily; font.pixelSize: 10
+                MouseArea { id: rowsResetMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.setGridRows(0) }
+              }
+            }
             // the windows' look (Hyprland), not just the sidebar's
             EdHeading { text: "CORNERS & BORDERS" }
             OptRow { label: "Apply to"; options: [["windows", "windows"], ["sidebar", "sidebar"], ["both", "both"]]; current: root.lookScope; onPicked: function(v) { root.setSetting("general", "lookScope", v) } }
@@ -6600,9 +6921,9 @@ Item {
           id: menuList
           visible: root.searching && root.searchMonitor === win.monitorName
           Layout.fillWidth: true
-          // takes the app list's place: the room that's left, or the list's set height
-          Layout.fillHeight: root.heightMode("apps") === "auto"
-          Layout.preferredHeight: root.heightMode("apps") === "auto" ? 0 : root.heightPx("apps")
+          // takes the app list's place: the room that's left
+          Layout.fillHeight: true
+          Layout.preferredHeight: 0
           Layout.minimumHeight: 0
           clip: true
           spacing: 2
@@ -6694,14 +7015,12 @@ Item {
             color: root.urgent
           }
           visible: !(root.searching && root.searchMonitor === win.monitorName)
-          readonly property string hmode: root.heightMode("apps")
           Layout.fillWidth: true
-          // fit content: all of it, and the room that's left (when the sidebar runs out
-          // of room it scrolls as a whole); up to / fixed: that tall, scrolling inside
-          Layout.fillHeight: hmode === "auto"
-          Layout.preferredHeight: hmode === "auto" ? 0 : root.heightFor("apps", contentHeight)
-          Layout.maximumHeight: hmode === "auto" ? Number.POSITIVE_INFINITY : root.heightFor("apps", contentHeight)
-          Layout.minimumHeight: hmode === "auto" ? contentHeight : root.heightFor("apps", contentHeight)
+          // all of it, and the room that's left (when the sidebar runs out of room
+          // it scrolls as a whole)
+          Layout.fillHeight: true
+          Layout.preferredHeight: 0
+          Layout.minimumHeight: contentHeight
           clip: true
           spacing: 2
           boundsBehavior: Flickable.StopAtBounds
