@@ -166,6 +166,9 @@ Item {
   readonly property color urgent: Commons.Color.bar.active
   readonly property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.55)
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
+  // a surface: foreground at one of the alpha steps in docs/DESIGN.md
+  // (0.05 rest · 0.06 hover · 0.12 selected · 0.16 track)
+  function tint(a) { return Qt.rgba(foreground.r, foreground.g, foreground.b, a) }
   readonly property var screenBarSizes: {
     var sizes = ({})
     var screens = Quickshell.screens
@@ -4721,43 +4724,37 @@ Item {
             opacity: dragged ? (editOverlay.dropHide ? 0.45 : 0.85) : (locked ? 0.35 : 1)
             width: box ? box.w : 0
             height: box ? box.h : 0
-            // dashed outline (solid for the one being edited)
-            Canvas {
-              anchors.fill: parent
-              visible: !ebox.picked
-              onWidthChanged: requestPaint()
-              onHeightChanged: requestPaint()
-              onPaint: {
-                var ctx = getContext("2d")
-                ctx.reset()
-                ctx.strokeStyle = Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.28)
-                ctx.lineWidth = 1
-                ctx.setLineDash([4, 3])
-                var r = 8, w = width - 1, h = height - 1
-                ctx.beginPath()
-                ctx.moveTo(r + 0.5, 0.5); ctx.lineTo(w - r, 0.5); ctx.arcTo(w, 0.5, w, r, r)
-                ctx.lineTo(w, h - r); ctx.arcTo(w, h, w - r, h, r)
-                ctx.lineTo(r + 0.5, h); ctx.arcTo(0.5, h, 0.5, h - r, r)
-                ctx.lineTo(0.5, r); ctx.arcTo(0.5, 0.5, r + 0.5, 0.5, r)
-                ctx.stroke()
+            // resting: 8 px corner ticks (faint); hovered: dim ticks and the name;
+            // being edited: a square 1 px foreground frame with a name tab on top
+            readonly property bool hovered: eboxMouse.containsMouse || xRemMouse.containsMouse
+            readonly property color tick: ebox.hovered || ebox.dragged ? root.dim : root.faint
+            Repeater {
+              model: ebox.picked ? [] : [[0, 0], [1, 0], [0, 1], [1, 1]]
+              Item {
+                required property var modelData
+                x: modelData[0] ? ebox.width - 8 : 0
+                y: modelData[1] ? ebox.height - 8 : 0
+                width: 8; height: 8
+                Rectangle { y: parent.modelData[1] ? 7 : 0; width: 8; height: 1; color: ebox.tick }
+                Rectangle { x: parent.modelData[0] ? 7 : 0; width: 1; height: 8; color: ebox.tick }
               }
             }
             Rectangle {
               anchors.fill: parent
               visible: ebox.picked
-              radius: 8
-              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.04)
-              border.width: 2
+              color: "transparent"
+              border.width: 1
               border.color: root.foreground
             }
-            // the label, sitting on the outline
+            // the name: a tab above the frame while edited, plain above the ticks on hover
+            // (always shown for a hidden section, and while dragging)
             Rectangle {
-              x: 8
-              y: -7
-              width: Math.min(elabel.implicitWidth, ebox.width - 46) + 8
+              visible: ebox.picked || ebox.hovered || ebox.hiddenSec || ebox.dragged
+              x: ebox.picked ? 0 : 2
+              y: -height
+              width: Math.min(elabel.implicitWidth, ebox.width - 46) + (ebox.picked ? 10 : 0)
               height: 13
-              radius: 3
-              color: ebox.picked ? root.foreground : root.background
+              color: ebox.picked ? root.foreground : "transparent"
               Text {
                 id: elabel
                 anchors.centerIn: parent
@@ -4766,8 +4763,8 @@ Item {
                 textFormat: Text.PlainText
                 text: ebox.modelData.label + (ebox.dragged && editOverlay.dropHide ? " · RELEASE TO REMOVE"
                       : ebox.picked ? " · EDITING" : (ebox.hiddenSec ? " · HIDDEN" : ""))
-                color: ebox.picked ? root.background : root.dim
-                font.family: root.fontFamily; font.pixelSize: 8; font.letterSpacing: 1; font.bold: ebox.picked
+                color: ebox.picked ? root.background : (ebox.hovered ? root.foreground : root.dim)
+                font.family: root.fontFamily; font.pixelSize: 9; font.letterSpacing: 1; font.bold: ebox.picked
               }
             }
             // trim handles: drag the top edge down or the bottom edge up to cut that much off
@@ -4819,15 +4816,15 @@ Item {
                 }
               }
             }
-            // remove button, sitting on the outline's top-right corner
+            // remove button, above the top-right corner (on hover, or while edited)
             Rectangle {
-              visible: ebox.modelData.id !== "bottom" && !ebox.dragged && !ebox.locked
+              visible: ebox.modelData.id !== "bottom" && !ebox.dragged && !ebox.locked && (ebox.hovered || ebox.picked)
               z: 3
-              x: parent.width - width - 8
-              y: -7
+              x: parent.width - width
+              y: -height
               width: 15
               height: 13
-              radius: 3
+              radius: 2
               color: xRemMouse.containsMouse ? root.urgent : root.background
               border.width: 1
               border.color: xRemMouse.containsMouse ? root.urgent : root.dim
@@ -4835,7 +4832,9 @@ Item {
               MouseArea { id: xRemMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.removeSection(ebox.modelData.id) }
             }
             MouseArea {
+              id: eboxMouse
               anchors.fill: parent
+              hoverEnabled: true
               // the picked system section: its readings are clicked and dragged instead
               enabled: !(ebox.picked && ebox.modelData.id === "system") && !ebox.locked
               cursorShape: ebox.dragged ? Qt.ClosedHandCursor : Qt.PointingHandCursor
@@ -4870,46 +4869,7 @@ Item {
       }
 
       // -- editor rows (used by the settings that open in the column) ------------------
-      component OptRow: Item {
-        id: orow
-        property string label: ""
-        property var options: []      // [[value, text], ...]
-        property var current
-        signal picked(var value)
-        Layout.fillWidth: true
-        // too narrow for both on one line: the options go under the label
-        readonly property bool stacked: olabel.implicitWidth + 12 + oopts.implicitWidth > width
-        implicitHeight: stacked ? olabel.implicitHeight + oopts.implicitHeight + 4 : 24
-        Text {
-          id: olabel
-          y: orow.stacked ? 0 : (parent.height - height) / 2
-          width: Math.min(implicitWidth, parent.width)
-          elide: Text.ElideRight
-          textFormat: Text.PlainText; text: orow.label; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11
-        }
-        Row {
-          id: oopts
-          x: parent.width - width
-          y: orow.stacked ? olabel.implicitHeight + 4 : (parent.height - height) / 2
-          spacing: 0
-          Repeater {
-            model: orow.options
-            Row {
-              required property var modelData
-              required property int index
-              Text { visible: index > 0; textFormat: Text.PlainText; text: " / "; color: root.dim; font.family: root.fontFamily; font.pixelSize: 11 }
-              Text {
-                readonly property bool sel: orow.current === modelData[0]
-                textFormat: Text.PlainText
-                text: modelData[1]
-                color: sel ? root.foreground : (optMouse.containsMouse ? root.foreground : root.dim)
-                font.family: root.fontFamily; font.pixelSize: 11; font.bold: sel; font.underline: sel
-                MouseArea { id: optMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: orow.picked(modelData[0]) }
-              }
-            }
-          }
-        }
-      }
+      // (the rows themselves are the shared SwitchRow / Segmented / StepRow / InputBox)
       // a widget's text option (schema type "string"): the label, then a field.
       // It saves as you type (so the editor's Save keeps it even mid-edit); Esc
       // puts back what it was. "secret" fields show only their last four
@@ -4927,10 +4887,9 @@ Item {
         property string before: ""
         function commit() { root.editTyping = "" }
         Text { Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText; text: ofr.field.label || ofr.field.key || ""; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11 }
-        Rectangle {
+        InputBox {
           Layout.fillWidth: true
-          Layout.preferredHeight: 28
-          radius: 5; color: "transparent"; border.width: 1; border.color: ofr.editing ? root.dim : root.faint
+          focused: ofr.editing
           TextInput {
             id: ofrInput
             anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
@@ -5044,30 +5003,6 @@ Item {
           }
         }
       }
-      component StepRow: Item {
-        id: srow
-        property string label: ""
-        property real value: 0
-        property real step: 1
-        property real min: 0
-        property real max: 100
-        property string suffix: ""
-        signal changed(real value)
-        Layout.fillWidth: true
-        implicitHeight: 24
-        Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - srowCtl.width - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: srow.label; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11 }
-        Row {
-          id: srowCtl
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 8
-          Text { textFormat: Text.PlainText; text: "−"; color: minusMouse.containsMouse ? root.foreground : root.dim; font.family: root.fontFamily; font.pixelSize: 12
-            MouseArea { id: minusMouse; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: srow.changed(Math.max(srow.min, srow.value - srow.step)) } }
-          Text { textFormat: Text.PlainText; text: srow.value + srow.suffix; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11; font.bold: true }
-          Text { textFormat: Text.PlainText; text: "+"; color: plusMouse.containsMouse ? root.foreground : root.dim; font.family: root.fontFamily; font.pixelSize: 12
-            MouseArea { id: plusMouse; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: srow.changed(Math.min(srow.max, srow.value + srow.step)) } }
-        }
-      }
       // Height: fit the content, fit it up to a limit, or a fixed height; the
       // last two scroll what doesn't fit
       component HeightRows: ColumnLayout {
@@ -5077,7 +5012,7 @@ Item {
         readonly property string mode: root.heightMode(sid)
         Layout.fillWidth: true
         spacing: 6
-        OptRow {
+        Segmented {
           label: "Height"
           options: [["auto", "fit content"], ["max", "up to"], ["fixed", "fixed"]]
           current: hrows.mode
@@ -5100,12 +5035,6 @@ Item {
           color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
         }
       }
-      component EdHeading: Text {
-        Layout.fillWidth: true
-        Layout.topMargin: 6
-        textFormat: Text.PlainText
-        color: root.dim; font.family: root.fontFamily; font.pixelSize: 9; font.letterSpacing: 1
-      }
 
       // -- edit mode, inside the sidebar ----------------------------------------------
       // The header (Save / Cancel / Undo / + Add section / Sidebar) sits at the top of
@@ -5126,20 +5055,10 @@ Item {
           RowLayout {
             Layout.fillWidth: true
             spacing: 6
-            Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: "Edit sidebar"; elide: Text.ElideRight; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 12; font.bold: true }
-            Rectangle {
-              implicitWidth: cancelText.implicitWidth + 16; implicitHeight: 24; radius: 4
-              color: cancelMouse.containsMouse ? root.faint : "transparent"
-              border.width: 1; border.color: root.dim
-              Text { id: cancelText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "Cancel"; color: cancelMouse.containsMouse ? root.foreground : root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
-              MouseArea { id: cancelMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.cancelEditing() }
-            }
-            Rectangle {
-              implicitWidth: saveText.implicitWidth + 16; implicitHeight: 24; radius: 4
-              color: saveMouse.containsMouse ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.8) : root.foreground
-              Text { id: saveText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "Save"; color: root.background; font.family: root.fontFamily; font.pixelSize: 10; font.bold: true }
-              MouseArea { id: saveMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.saveEditing() }
-            }
+            // the panel's mode, as a caption in foreground
+            Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: "EDIT SIDEBAR"; elide: Text.ElideRight; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 9; font.letterSpacing: 1 }
+            Btn { text: "Cancel"; onClicked: root.cancelEditing() }
+            Btn { text: "Save"; primary: true; onClicked: root.saveEditing() }
           }
           RowLayout {
             Layout.fillWidth: true
@@ -5150,14 +5069,16 @@ Item {
               font.family: root.fontFamily; font.pixelSize: 11; font.bold: root.addOpen
               MouseArea { id: ehAddMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.addOpen = !root.addOpen }
             }
-            Item { Layout.fillWidth: true }
+            // always there, faded while there's nothing to undo
             Text {
-              visible: root.editHistory.length > 0
+              readonly property bool can: root.editHistory.length > 0
+              opacity: can ? 1 : 0.35
               textFormat: Text.PlainText; text: "Undo"
-              color: ehUndoMouse.containsMouse ? root.foreground : root.dim
+              color: can && ehUndoMouse.containsMouse ? root.foreground : root.dim
               font.family: root.fontFamily; font.pixelSize: 11
-              MouseArea { id: ehUndoMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.undoEdit() }
+              MouseArea { id: ehUndoMouse; anchors.fill: parent; anchors.margins: -3; enabled: parent.can; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.undoEdit() }
             }
+            Item { Layout.fillWidth: true }
             // the whole sidebar's settings (width, background, auto-hide, look, profiles)
             Text {
               readonly property bool open: root.editSection === "_sidebar"
@@ -5201,18 +5122,14 @@ Item {
                   MouseArea { id: addCloseMouse; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.addOpen = false }
                 }
               }
-              Rectangle {
+              InputBox {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 30
-                radius: 5
-                color: "transparent"
-                border.width: 1
-                border.color: addInput.activeFocus ? root.dim : root.faint
+                focused: addInput.activeFocus
                 TextInput {
                   id: addInput
                   anchors.fill: parent
-                  anchors.leftMargin: 10
-                  anchors.rightMargin: 10
+                  anchors.leftMargin: 8
+                  anchors.rightMargin: 8
                   verticalAlignment: TextInput.AlignVCenter
                   clip: true
                   color: root.foreground
@@ -5235,7 +5152,7 @@ Item {
                     visible: !parent.text
                     textFormat: Text.PlainText
                     text: "Search widgets and sections…"
-                    color: root.dim; font.family: root.fontFamily; font.pixelSize: 11
+                    color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
                   }
                 }
               }
@@ -5266,7 +5183,7 @@ Item {
                     visible: arow.modelData.kind !== "header"
                     anchors.fill: parent
                     radius: 4
-                    color: arow.sel ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.08) : "transparent"
+                    color: arow.sel ? root.tint(0.12) : "transparent"
                     Rectangle { visible: arow.sel; width: 2; height: parent.height - 12; anchors.verticalCenter: parent.verticalCenter; color: root.foreground }
                     ColumnLayout {
                       anchors.fill: parent
@@ -5316,7 +5233,7 @@ Item {
         readonly property var box: editOverlay.boxes[root.editSection] || null
         readonly property real boxTop: box ? editOverlay.y + box.y : areaTop
         readonly property real boxBot: box ? editOverlay.y + box.y + box.h : areaTop
-        readonly property real want: Math.min(efCol.implicitHeight + 18 + efHead.height + 15, maxH)
+        readonly property real want: Math.min(efCol.implicitHeight + 22 + efHead.height + 20, maxH)
         readonly property real below: areaBot - (boxBot + 8)
         readonly property real above: boxTop - 12 - areaTop     // the outline's label sits on its top edge
         readonly property string place: root.editSection === "_sidebar" || !box ? "top"
@@ -5332,96 +5249,78 @@ Item {
          : place === "top" ? areaTop : areaBot - height
         onVisibleChanged: efFlick.contentY = 0
         Connections { target: root; function onEditSectionChanged() { efFlick.contentY = 0 } }
-        radius: 8
+        // square, a faint outline and a foreground top edge, so it reads as hanging
+        // from the section; the panel's own fill (opaque under glass)
+        radius: 0
         color: Qt.rgba(root.background.r, root.background.g, root.background.b, 1)
         border.width: 1
         border.color: root.faint
-        Rectangle { anchors.fill: parent; radius: 8; color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.05) }
+        Rectangle { width: parent.width; height: 1; color: root.foreground }
         // clicks and scrolling here stay here (not on the outlines or the column underneath)
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
         // the section's name, and its own Cancel / Save (both close it)
         RowLayout {
           id: efHead
-          x: 10; y: 8
-          width: parent.width - 20
+          x: 12; y: 10
+          width: parent.width - 24
           height: 24
           spacing: 6
           Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: root.editSectionLabel; elide: Text.ElideRight
             color: root.foreground; font.family: root.fontFamily; font.pixelSize: 9; font.letterSpacing: 1; font.bold: true }
-          Rectangle {
-            implicitWidth: efCancelText.implicitWidth + 14; implicitHeight: 22; radius: 4
-            color: efCancelMouse.containsMouse ? root.faint : "transparent"
-            border.width: 1; border.color: root.dim
-            Text { id: efCancelText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "Cancel"; color: efCancelMouse.containsMouse ? root.foreground : root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
-            MouseArea { id: efCancelMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.closeForm(false) }
-          }
-          Rectangle {
-            implicitWidth: efSaveText.implicitWidth + 14; implicitHeight: 22; radius: 4
-            color: efSaveMouse.containsMouse ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.8) : root.foreground
-            Text { id: efSaveText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "Save"; color: root.background; font.family: root.fontFamily; font.pixelSize: 10; font.bold: true }
-            MouseArea { id: efSaveMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.closeForm(true) }
-          }
+          Btn { text: "Cancel"; onClicked: root.closeForm(false) }
+          Btn { text: "Save"; primary: true; onClicked: root.closeForm(true) }
         }
-        Rectangle { x: 1; y: efHead.y + efHead.height + 6; width: parent.width - 2; height: 1; color: root.faint }
+        Rectangle { x: 1; y: efHead.y + efHead.height + 8; width: parent.width - 2; height: 1; color: root.faint }
         Flickable {
           id: efFlick
           anchors.fill: parent
           anchors.margins: 1
-          anchors.topMargin: efHead.y + efHead.height + 7
+          anchors.topMargin: efHead.y + efHead.height + 9
           contentWidth: width
-          contentHeight: efCol.implicitHeight + 18
+          contentHeight: efCol.implicitHeight + 22
           interactive: contentHeight > height + 1
           boundsBehavior: Flickable.StopAtBounds
           clip: true
         ColumnLayout {
           id: efCol
-          x: 9; y: 9
-          width: efFlick.width - 18
+          x: 11; y: 11
+          width: efFlick.width - 22
           spacing: 6
           readonly property bool secMode: root.editSection !== "" && root.editSection !== "_sidebar"
-            readonly property var onOff: [[true, "on"], [false, "off"]]
 
             // CLOCK
             ColumnLayout {
               visible: efCol.secMode && root.editSection === "clock"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting("clock", "show"); onPicked: function(v) { root.setSetting("clock", "show", v) } }
-              OptRow { label: "Format"; options: [[true, "24h"], [false, "12h"]]; current: root.setting("clock", "h24"); onPicked: function(v) { root.setSetting("clock", "h24", v) } }
-              OptRow { label: "Date"; options: parent.parent.onOff; current: root.setting("clock", "date"); onPicked: function(v) { root.setSetting("clock", "date", v) } }
-              OptRow { label: "Seconds"; options: parent.parent.onOff; current: root.setting("clock", "seconds"); onPicked: function(v) { root.setSetting("clock", "seconds", v) } }
-              OptRow { label: "Calendar on click"; options: parent.parent.onOff; current: root.setting("clock", "calendar"); onPicked: function(v) { root.setSetting("clock", "calendar", v) } }
+              SwitchRow { label: "Show in sidebar"; on: root.setting("clock", "show") === true; onToggled: function(v) { root.setSetting("clock", "show", v) } }
+              Segmented { label: "Format"; options: [[true, "24h"], [false, "12h"]]; current: root.setting("clock", "h24"); onPicked: function(v) { root.setSetting("clock", "h24", v) } }
+              SwitchRow { label: "Date"; on: root.setting("clock", "date") === true; onToggled: function(v) { root.setSetting("clock", "date", v) } }
+              SwitchRow { label: "Seconds"; on: root.setting("clock", "seconds") === true; onToggled: function(v) { root.setSetting("clock", "seconds", v) } }
+              SwitchRow { label: "Calendar on click"; on: root.setting("clock", "calendar") === true; onToggled: function(v) { root.setSetting("clock", "calendar", v) } }
             }
             // STATUS (the row under the clock by default)
             ColumnLayout {
               visible: efCol.secMode && root.editSection === "status"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting("status", "show"); onPicked: function(v) { root.setSetting("status", "show", v) } }
-              OptRow { label: "Indicators"; options: parent.parent.onOff; current: root.setting("status", "indicators"); onPicked: function(v) { root.setSetting("status", "indicators", v) } }
-              // which indicators (click to turn one on or off)
-              Flow {
-                visible: root.setting("status", "indicators") !== false && root.indicatorOptions.length > 0
-                Layout.fillWidth: true
-                Layout.leftMargin: 10
-                spacing: 10
-                Repeater {
-                  model: root.indicatorOptions
-                  Text {
-                    required property var modelData
-                    readonly property bool on: root.indicatorOn(modelData.value)
-                    textFormat: Text.PlainText
-                    text: String(modelData.label || modelData.value).toLowerCase()
-                    color: on ? root.foreground : (indMouse.containsMouse ? root.foreground : root.dim)
-                    font.family: root.fontFamily; font.pixelSize: 11; font.bold: on; font.underline: on
-                    MouseArea { id: indMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleIndicator(parent.modelData.value) }
-                  }
+              SwitchRow { label: "Show in sidebar"; on: root.setting("status", "show") === true; onToggled: function(v) { root.setSetting("status", "show", v) } }
+              SwitchRow { label: "Indicators"; on: root.setting("status", "indicators") === true; onToggled: function(v) { root.setSetting("status", "indicators", v) } }
+              // which indicators (each one on or off)
+              Repeater {
+                model: root.setting("status", "indicators") !== false ? root.indicatorOptions : []
+                SwitchRow {
+                  required property var modelData
+                  Layout.leftMargin: 12
+                  label: "› " + String(modelData.label || modelData.value)
+                  on: root.indicatorOn(modelData.value)
+                  onToggled: root.toggleIndicator(modelData.value)
                 }
               }
-              OptRow { visible: root.setting("status", "indicators") !== false; label: "Inactive indicators"; options: [[false, "on hover"], [true, "always"]]; current: root.setting("status", "indicatorsAlways"); onPicked: function(v) { root.setSetting("status", "indicatorsAlways", v) } }
-              OptRow { label: "Update available"; options: parent.parent.onOff; current: root.setting("status", "update"); onPicked: function(v) { root.setSetting("status", "update", v) } }
-              OptRow { label: "Keyboard layout"; options: parent.parent.onOff; current: root.setting("status", "keyboard"); onPicked: function(v) { root.setSetting("status", "keyboard", v) } }
-              OptRow { visible: root.batteryPresent; label: "Battery"; options: parent.parent.onOff; current: root.setting("status", "battery"); onPicked: function(v) { root.setSetting("status", "battery", v) } }
+              Segmented { visible: root.setting("status", "indicators") !== false; label: "Inactive indicators"; options: [[false, "on hover"], [true, "always"]]; current: root.setting("status", "indicatorsAlways"); onPicked: function(v) { root.setSetting("status", "indicatorsAlways", v) } }
+              SwitchRow { label: "Update available"; on: root.setting("status", "update") === true; onToggled: function(v) { root.setSetting("status", "update", v) } }
+              SwitchRow { label: "Keyboard layout"; on: root.setting("status", "keyboard") === true; onToggled: function(v) { root.setSetting("status", "keyboard", v) } }
+              SwitchRow { visible: root.batteryPresent; label: "Battery"; on: root.setting("status", "battery") === true; onToggled: function(v) { root.setSetting("status", "battery", v) } }
               Text { Layout.fillWidth: true; Layout.topMargin: 4; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "Right under the clock it sits tight against it; drag it anywhere else in the sidebar."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
             // SYSTEM
@@ -5429,8 +5328,8 @@ Item {
               visible: efCol.secMode && root.editSection === "system"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting("system", "show"); onPicked: function(v) { root.setSetting("system", "show", v) } }
-              EdHeading { text: "DATA POINTS" }
+              SwitchRow { label: "Show in sidebar"; on: root.setting("system", "show") === true; onToggled: function(v) { root.setSetting("system", "show", v) } }
+              Caption { text: "DATA POINTS" }
               // one chip per reading, in layout order, scrolling sideways;
               // pick one (here or in the section) to set it up
               Item {
@@ -5462,7 +5361,7 @@ Item {
                         readonly property bool sel: root.systemPick === modelData.id
                         width: chipCol.implicitWidth + 18; height: 40
                         radius: 5
-                        color: sel ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.10) : "transparent"
+                        color: sel ? root.tint(0.12) : (chipMouse.containsMouse ? root.tint(0.06) : "transparent")
                         border.width: 1
                         border.color: sel ? root.foreground : (chipMouse.containsMouse ? root.dim : root.faint)
                         opacity: modelData.show ? 1 : 0.5
@@ -5493,25 +5392,25 @@ Item {
                 }
                 DragBar { flick: dpStrip; horizontal: true; anchors.top: dpStrip.bottom; width: dpStrip.width; height: 12 }
               }
-              EdHeading { text: root.statLong[root.systemPick].toUpperCase() }
-              OptRow { label: "Show"; options: parent.parent.onOff
-                current: (root.systemItems.filter(function(it) { return it.id === root.systemPick })[0] || {}).show
-                onPicked: function(v) { root.setSystemItem(root.systemPick, "show", v) } }
-              OptRow { label: "Width"; options: [[5, "1/5"], [3, "1/3"], [2, "1/2"], [1, "full"]]
+              Caption { text: root.statLong[root.systemPick].toUpperCase() }
+              SwitchRow { label: "Show"
+                on: (root.systemItems.filter(function(it) { return it.id === root.systemPick })[0] || {}).show === true
+                onToggled: function(v) { root.setSystemItem(root.systemPick, "show", v) } }
+              Segmented { label: "Width"; options: [[5, "1/5"], [3, "1/3"], [2, "1/2"], [1, "full"]]
                 current: (root.systemItems.filter(function(it) { return it.id === root.systemPick })[0] || {}).w
                 onPicked: function(v) { root.setSystemItem(root.systemPick, "w", v) } }
-              OptRow { label: "Height"; options: [[1, "1 row"], [2, "2"], [3, "3"]]
+              Segmented { label: "Height"; options: [[1, "1 row"], [2, "2"], [3, "3"]]
                 current: (root.systemItems.filter(function(it) { return it.id === root.systemPick })[0] || {}).h
                 onPicked: function(v) { root.setSystemItem(root.systemPick, "h", v) } }
-              OptRow { label: "Style"; options: [["value", "number"], ["bar", "bar"], ["graph", "graph"]]
+              Segmented { label: "Style"; options: [["value", "number"], ["bar", "bar"], ["graph", "graph"]]
                 current: (root.systemItems.filter(function(it) { return it.id === root.systemPick })[0] || {}).style
                 onPicked: function(v) { root.setSystemItem(root.systemPick, "style", v) } }
-              OptRow { label: "Move"; options: [["-1", "‹ earlier"], ["1", "later ›"]]; current: ""
+              Segmented { label: "Move"; options: [["-1", "‹ earlier"], ["1", "later ›"]]; current: ""
                 onPicked: function(v) { root.nudgeSystemItem(root.systemPick, Number(v)) } }
               Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
                 text: "Or drag a reading in the section to either side of another one; the lit bar shows where it lands."
                 color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
-              EdHeading { text: "SECTION" }
+              Caption { text: "SECTION" }
               StepRow { label: "Refresh every"; value: root.setting("system", "refresh"); min: 1; max: 10; suffix: " s"; onChanged: function(v) { root.setSetting("system", "refresh", v) } }
             }
             // WORKSPACES
@@ -5519,10 +5418,10 @@ Item {
               visible: efCol.secMode && root.editSection === "workspaces"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting("workspaces", "show"); onPicked: function(v) { root.setSetting("workspaces", "show", v) } }
+              SwitchRow { label: "Show in sidebar"; on: root.setting("workspaces", "show") === true; onToggled: function(v) { root.setSetting("workspaces", "show", v) } }
               StepRow { label: "Always show"; value: root.setting("workspaces", "count"); min: 1; max: 10; onChanged: function(v) { root.setSetting("workspaces", "count", v) } }
-              OptRow { label: "Style"; options: [["numbers", "numbers"], ["dots", "dots"]]; current: root.setting("workspaces", "style"); onPicked: function(v) { root.setSetting("workspaces", "style", v) } }
-              OptRow { label: "Scroll to switch"; options: parent.parent.onOff; current: root.setting("workspaces", "scroll"); onPicked: function(v) { root.setSetting("workspaces", "scroll", v) } }
+              Segmented { label: "Style"; options: [["numbers", "numbers"], ["dots", "dots"]]; current: root.setting("workspaces", "style"); onPicked: function(v) { root.setSetting("workspaces", "style", v) } }
+              SwitchRow { label: "Scroll to switch"; on: root.setting("workspaces", "scroll") === true; onToggled: function(v) { root.setSetting("workspaces", "scroll", v) } }
               Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "Workspaces past that appear while they have windows."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
             // SEARCH
@@ -5530,8 +5429,8 @@ Item {
               visible: efCol.secMode && root.editSection === "search"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting("search", "show"); onPicked: function(v) { root.setSetting("search", "show", v) } }
-              OptRow { label: "CLIP button"; options: parent.parent.onOff; current: root.setting("search", "clip"); onPicked: function(v) { root.setSetting("search", "clip", v) } }
+              SwitchRow { label: "Show in sidebar"; on: root.setting("search", "show") === true; onToggled: function(v) { root.setSetting("search", "show", v) } }
+              SwitchRow { label: "CLIP button"; on: root.setting("search", "clip") === true; onToggled: function(v) { root.setSetting("search", "clip", v) } }
               Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "Super+Space opens the search either way."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
             // APP LIST
@@ -5539,15 +5438,15 @@ Item {
               visible: efCol.secMode && root.editSection === "apps"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Running apps below pins"; options: parent.parent.onOff; current: root.setting("apps", "running"); onPicked: function(v) { root.setSetting("apps", "running", v) } }
-              OptRow { label: "Group windows per app"; options: parent.parent.onOff; current: root.setting("apps", "group"); onPicked: function(v) { root.setSetting("apps", "group", v) } }
-              OptRow { label: "Row height"; options: [[true, "compact"], [false, "comfortable"]]; current: root.setting("apps", "compact"); onPicked: function(v) { root.setSetting("apps", "compact", v) } }
-              OptRow { label: "Open indicator"; options: [["bar", "bar + dot"], ["dot", "dot"], ["none", "none"]]; current: root.setting("apps", "indicator"); onPicked: function(v) { root.setSetting("apps", "indicator", v) } }
-              OptRow { label: "App icons"; options: parent.parent.onOff; current: root.setting("apps", "icons"); onPicked: function(v) { root.setSetting("apps", "icons", v) } }
-              OptRow { label: "Window title hint"; options: parent.parent.onOff; current: root.setting("apps", "hints"); onPicked: function(v) { root.setSetting("apps", "hints", v) } }
-              OptRow { label: "Status symbols in hints"; options: [[true, "show"], [false, "hide"]]; current: root.setting("apps", "hintSymbols"); onPicked: function(v) { root.setSetting("apps", "hintSymbols", v) } }
-              OptRow { label: "Unread badges"; options: parent.parent.onOff; current: root.setting("apps", "badges"); onPicked: function(v) { root.setSetting("apps", "badges", v) } }
-              OptRow { label: "Workspace number"; options: parent.parent.onOff; current: root.setting("apps", "workspace"); onPicked: function(v) { root.setSetting("apps", "workspace", v) } }
+              SwitchRow { label: "Running apps below pins"; on: root.setting("apps", "running") === true; onToggled: function(v) { root.setSetting("apps", "running", v) } }
+              SwitchRow { label: "Group windows per app"; on: root.setting("apps", "group") === true; onToggled: function(v) { root.setSetting("apps", "group", v) } }
+              Segmented { label: "Row height"; options: [[true, "compact"], [false, "comfortable"]]; current: root.setting("apps", "compact"); onPicked: function(v) { root.setSetting("apps", "compact", v) } }
+              Segmented { label: "Open indicator"; options: [["bar", "bar + dot"], ["dot", "dot"], ["none", "none"]]; current: root.setting("apps", "indicator"); onPicked: function(v) { root.setSetting("apps", "indicator", v) } }
+              SwitchRow { label: "App icons"; on: root.setting("apps", "icons") === true; onToggled: function(v) { root.setSetting("apps", "icons", v) } }
+              SwitchRow { label: "Window title hint"; on: root.setting("apps", "hints") === true; onToggled: function(v) { root.setSetting("apps", "hints", v) } }
+              SwitchRow { label: "Status symbols in hints"; on: root.setting("apps", "hintSymbols") === true; onToggled: function(v) { root.setSetting("apps", "hintSymbols", v) } }
+              SwitchRow { label: "Unread badges"; on: root.setting("apps", "badges") === true; onToggled: function(v) { root.setSetting("apps", "badges", v) } }
+              SwitchRow { label: "Workspace number"; on: root.setting("apps", "workspace") === true; onToggled: function(v) { root.setSetting("apps", "workspace", v) } }
               Text { Layout.fillWidth: true; Layout.topMargin: 4; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "Drag apps in the list to reorder or pin them; right-click to unpin."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
             // a widget section
@@ -5555,9 +5454,9 @@ Item {
               visible: efCol.secMode && root.editSection.indexOf("w:") === 0
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting(root.editSection, "show") !== false; onPicked: function(v) { root.setSetting(root.editSection, "show", v) } }
-              OptRow { label: "Title"; options: parent.parent.onOff; current: root.setting(root.editSection, "title") === true; onPicked: function(v) { root.setSetting(root.editSection, "title", v) } }
-              OptRow { label: "Fit"; options: [["squeeze", "squeeze"], ["shrink", "shrink"]]; current: root.setting(root.editSection, "fit") === "shrink" ? "shrink" : "squeeze"; onPicked: function(v) { root.setSetting(root.editSection, "fit", v) } }
+              SwitchRow { label: "Show in sidebar"; on: root.setting(root.editSection, "show") !== false; onToggled: function(v) { root.setSetting(root.editSection, "show", v) } }
+              SwitchRow { label: "Title"; on: root.setting(root.editSection, "title") === true; onToggled: function(v) { root.setSetting(root.editSection, "title", v) } }
+              Segmented { label: "Fit"; options: [["squeeze", "squeeze"], ["shrink", "shrink"]]; current: root.setting(root.editSection, "fit") === "shrink" ? "shrink" : "squeeze"; onPicked: function(v) { root.setSetting(root.editSection, "fit", v) } }
               HeightRows { sid: root.editSection; fullH: win.sectionFullH(root.editSection) }
               // cut blank space (or unwanted bits) off the top / bottom; also by dragging the outline's edge handles
               StepRow { label: "Trim top"; value: root.cropOf(root.editSection, "top"); step: 4; min: 0; max: 600; suffix: " px"; onChanged: function(v) { root.saveCrop(root.editSection, v, root.cropOf(root.editSection, "bottom")) } }
@@ -5570,7 +5469,7 @@ Item {
                 MouseArea { id: resetTrimMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.saveCrop(root.editSection, 0, 0) }
               }
               // the widget's own options (from its plugin's settings schema)
-              EdHeading {
+              Caption {
                 readonly property var editable: root.widgetSchema(root.widgetOf(root.editSection))
                   .filter(function(f) { return f && (f.type === "boolean" || f.type === "enum" || f.type === "integer" || f.type === "string") })
                 // this section's own options, then the ones all its sections share
@@ -5588,16 +5487,24 @@ Item {
                   readonly property var opts: root.setting(root.editSection, "opts") || {}
                   readonly property var cur: opts[modelData.key] !== undefined ? opts[modelData.key] : modelData.defaultValue
                   function set(v) { var o = JSON.parse(JSON.stringify(opts)); o[modelData.key] = v; root.setSetting(root.editSection, "opts", o) }
-                  sourceComponent: modelData.type === "integer" ? optStep : modelData.type === "string" ? optText : optPick
+                  sourceComponent: modelData.type === "integer" ? optStep : modelData.type === "string" ? optText : modelData.type === "boolean" ? optSwitch : optPick
                   Component {
                     id: optText
                     OptField { field: modelData; value: cur === undefined || cur === null ? "" : String(cur); onSaved: function(t) { set(t) } }
                   }
                   Component {
-                    id: optPick
-                    OptRow {
+                    id: optSwitch
+                    SwitchRow {
                       label: modelData.label || modelData.key
-                      options: modelData.type === "boolean" ? [[true, "on"], [false, "off"]] : (modelData.options || []).map(function(o) { return [o, String(o)] })
+                      on: cur === true
+                      onToggled: function(v) { set(v) }
+                    }
+                  }
+                  Component {
+                    id: optPick
+                    Segmented {
+                      label: modelData.label || modelData.key
+                      options: (modelData.options || []).map(function(o) { return [o, String(o)] })
                       current: cur
                       onPicked: function(v) { set(v) }
                     }
@@ -5615,7 +5522,7 @@ Item {
                   }
                 }
               }
-              EdHeading {
+              Caption {
                 id: sharedHeading
                 visible: optHeading.sharedSchema.length > 0
                 text: "ALL " + root.widgetName(root.widgetOf(root.editSection)).toUpperCase() + " SECTIONS"
@@ -5632,7 +5539,7 @@ Item {
                 }
               }
               // the blocks its panel is made of, found by scanning it
-              EdHeading {
+              Caption {
                 id: partsHeading
                 readonly property var parts: root.widgetParts[root.editSection] || []
                 readonly property var hidden: { var v = root.setting(root.editSection, "hiddenParts"); return Array.isArray(v) ? v : [] }
@@ -5641,13 +5548,12 @@ Item {
               }
               Repeater {
                 model: partsHeading.parts
-                OptRow {
+                SwitchRow {
                   required property var modelData
                   Layout.leftMargin: modelData.depth * 12
                   label: (modelData.depth > 0 ? "› " : "") + modelData.label
-                  options: [[true, "on"], [false, "off"]]
-                  current: partsHeading.hidden.indexOf(modelData.path) === -1
-                  onPicked: function(v) { if (v !== (partsHeading.hidden.indexOf(modelData.path) === -1)) root.togglePart(root.editSection, modelData.path) }
+                  on: partsHeading.hidden.indexOf(modelData.path) === -1
+                  onToggled: root.togglePart(root.editSection, modelData.path)
                 }
               }
               Text {
@@ -5679,15 +5585,15 @@ Item {
               visible: efCol.secMode && root.editSection === "media"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting("media", "show"); onPicked: function(v) { root.setSetting("media", "show", v) } }
-              OptRow { label: "When nothing plays"; options: [[true, "keep"], [false, "hide"]]; current: root.setting("media", "idle"); onPicked: function(v) { root.setSetting("media", "idle", v) } }
+              SwitchRow { label: "Show in sidebar"; on: root.setting("media", "show") === true; onToggled: function(v) { root.setSetting("media", "show", v) } }
+              Segmented { label: "When nothing plays"; options: [[true, "keep"], [false, "hide"]]; current: root.setting("media", "idle"); onPicked: function(v) { root.setSetting("media", "idle", v) } }
             }
             // NOTIFICATIONS
             ColumnLayout {
               visible: efCol.secMode && root.editSection === "notifications"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting("notifications", "show"); onPicked: function(v) { root.setSetting("notifications", "show", v) } }
+              SwitchRow { label: "Show in sidebar"; on: root.setting("notifications", "show") === true; onToggled: function(v) { root.setSetting("notifications", "show", v) } }
               StepRow { label: "How many"; value: root.setting("notifications", "count"); min: 1; max: 10; onChanged: function(v) { root.setSetting("notifications", "count", v) } }
               Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "The latest from Omarchy's notification history. \"silence\" turns on Do not disturb."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
@@ -5696,17 +5602,16 @@ Item {
               visible: efCol.secMode && root.editSection === "tray"
               Layout.fillWidth: true
               spacing: 6
-              OptRow { label: "Show in sidebar"; options: parent.parent.onOff; current: root.setting("tray", "show"); onPicked: function(v) { root.setSetting("tray", "show", v) } }
-              OptRow { label: "Align"; options: [["left", "left"], ["right", "right"]]; current: root.setting("tray", "align"); onPicked: function(v) { root.setSetting("tray", "align", v) } }
-              EdHeading { visible: SystemTray.items.values.length > 0; text: "TRAY ICONS" }
+              SwitchRow { label: "Show in sidebar"; on: root.setting("tray", "show") === true; onToggled: function(v) { root.setSetting("tray", "show", v) } }
+              Segmented { label: "Align"; options: [["left", "left"], ["right", "right"]]; current: root.setting("tray", "align"); onPicked: function(v) { root.setSetting("tray", "align", v) } }
+              Caption { visible: SystemTray.items.values.length > 0; text: "TRAY ICONS" }
               Repeater {
                 model: SystemTray.items
-                OptRow {
+                SwitchRow {
                   required property var modelData
                   label: root.trayLabel(modelData)
-                  options: [[true, "on"], [false, "off"]]
-                  current: !root.isHidden("tray:" + modelData.id)
-                  onPicked: function(v) { root.setHidden("tray:" + modelData.id, !v) }
+                  on: !root.isHidden("tray:" + modelData.id)
+                  onToggled: function(v) { root.setHidden("tray:" + modelData.id, !v) }
                 }
               }
               Text { Layout.fillWidth: true; Layout.topMargin: 4; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "A tray icon's menu opens just above the tray."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
@@ -5718,27 +5623,26 @@ Item {
               spacing: 6
               id: bottomForm
               readonly property bool wsMode: root.setting("bottom", "right") === "workspaces"
-              OptRow { label: "Right side"; options: [["plugins", "plugins"], ["workspaces", "workspaces"]]; current: root.setting("bottom", "right"); onPicked: function(v) { root.setSetting("bottom", "right", v) } }
+              Segmented { label: "Right side"; options: [["plugins", "plugins"], ["workspaces", "workspaces"]]; current: root.setting("bottom", "right"); onPicked: function(v) { root.setSetting("bottom", "right", v) } }
               // -- workspaces on the right: the same settings as the workspaces section
-              EdHeading { visible: bottomForm.wsMode; text: "WORKSPACES" }
+              Caption { visible: bottomForm.wsMode; text: "WORKSPACES" }
               StepRow { visible: bottomForm.wsMode; label: "Always show"; value: root.setting("workspaces", "count"); min: 1; max: 10; onChanged: function(v) { root.setSetting("workspaces", "count", v) } }
-              OptRow { visible: bottomForm.wsMode; label: "Style"; options: [["numbers", "numbers"], ["dots", "dots"]]; current: root.setting("workspaces", "style"); onPicked: function(v) { root.setSetting("workspaces", "style", v) } }
-              OptRow { visible: bottomForm.wsMode; label: "Scroll to switch"; options: parent.parent.onOff; current: root.setting("workspaces", "scroll"); onPicked: function(v) { root.setSetting("workspaces", "scroll", v) } }
-              OptRow { visible: bottomForm.wsMode; label: "Also as a section"; options: parent.parent.onOff; current: root.setting("workspaces", "show"); onPicked: function(v) { root.setSetting("workspaces", "show", v) } }
+              Segmented { visible: bottomForm.wsMode; label: "Style"; options: [["numbers", "numbers"], ["dots", "dots"]]; current: root.setting("workspaces", "style"); onPicked: function(v) { root.setSetting("workspaces", "style", v) } }
+              SwitchRow { visible: bottomForm.wsMode; label: "Scroll to switch"; on: root.setting("workspaces", "scroll") === true; onToggled: function(v) { root.setSetting("workspaces", "scroll", v) } }
+              SwitchRow { visible: bottomForm.wsMode; label: "Also as a section"; on: root.setting("workspaces", "show") === true; onToggled: function(v) { root.setSetting("workspaces", "show", v) } }
               Text { visible: bottomForm.wsMode; Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "These settings are shared with the workspaces section. Plugin icons are hidden while workspaces take the right side; their keyboard shortcuts still open their panels."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
               // -- plugins on the right
-              EdHeading { visible: !bottomForm.wsMode; text: "PLUGINS" }
-              OptRow { visible: !bottomForm.wsMode; label: "All plugin icons"; options: parent.parent.onOff; current: root.setting("bottom", "plugins"); onPicked: function(v) { root.setSetting("bottom", "plugins", v) } }
+              Caption { visible: !bottomForm.wsMode; text: "PLUGINS" }
+              SwitchRow { visible: !bottomForm.wsMode; label: "All plugin icons"; on: root.setting("bottom", "plugins") === true; onToggled: function(v) { root.setSetting("bottom", "plugins", v) } }
               // each plugin in the row: on or off (the same switch as quick settings › Sidebar)
-              EdHeading { visible: !bottomForm.wsMode && root.pluginEntries.length > 0; text: "IN THE ROW" }
+              Caption { visible: !bottomForm.wsMode && root.pluginEntries.length > 0; text: "IN THE ROW" }
               Repeater {
                 model: bottomForm.wsMode ? [] : root.pluginEntries
-                OptRow {
+                SwitchRow {
                   required property var modelData
                   label: root.widgetName(modelData.id)
-                  options: [[true, "on"], [false, "off"]]
-                  current: !root.isHidden(modelData.id)
-                  onPicked: function(v) { root.setHidden(modelData.id, !v) }
+                  on: !root.isHidden(modelData.id)
+                  onToggled: function(v) { root.setHidden(modelData.id, !v) }
                 }
               }
               Text {
@@ -5749,9 +5653,9 @@ Item {
               }
               Text { visible: !bottomForm.wsMode; Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "The first icon is the sidebar's own: click it for quick settings. To show a plugin's panel in the sidebar instead, add it as a section (+ add section)."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
               // -- Report a bug (the bug chip after the gear)
-              EdHeading { text: "REPORT A BUG" }
-              OptRow { label: "Show button"; options: parent.parent.onOff; current: root.setting("bottom", "bug") !== false; onPicked: function(v) { root.setSetting("bottom", "bug", v) } }
-              OptRow { label: "Record"; options: [["desktop", "sidebar + desktop"], ["sidebar", "sidebar only"]]; current: root.bugScope; onPicked: function(v) { root.setSetting("bottom", "bugScope", v) } }
+              Caption { text: "REPORT A BUG" }
+              SwitchRow { label: "Show button"; on: root.setting("bottom", "bug") !== false; onToggled: function(v) { root.setSetting("bottom", "bug", v) } }
+              Segmented { label: "Record"; options: [["desktop", "sidebar + desktop"], ["sidebar", "sidebar only"]]; current: root.bugScope; onPicked: function(v) { root.setSetting("bottom", "bugScope", v) } }
               GridLayout {
                 Layout.fillWidth: true
                 columns: 2
@@ -5776,13 +5680,13 @@ Item {
                   }
                 }
               }
-              OptRow { label: "Post to GitHub"; options: parent.parent.onOff; current: root.bugGithub; onPicked: function(v) { root.setSetting("bottom", "bugGithub", v) } }
+              SwitchRow { label: "Post to GitHub"; on: root.bugGithub === true; onToggled: function(v) { root.setSetting("bottom", "bugGithub", v) } }
               Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: "Reports are saved in ~/.local/state/jake.sidebar/bug-reports. With GitHub on, each one also becomes an issue on the sidebar's repo (screenshots go on its bug-reports branch), so anyone who can see the repo can see them. Typed characters are only ever logged as <text>. Keybinding: Super+Alt+B (hypr/binds.lua)."; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
             }
 
             // every section but the app list and the bottom row: its width on the grid
-            EdHeading { visible: efCol.secMode; text: "LAYOUT" }
-            OptRow {
+            Caption { visible: efCol.secMode; text: "LAYOUT" }
+            Segmented {
               visible: efCol.secMode
               label: "Width"
               options: [[3, "1/4"], [4, "1/3"], [6, "1/2"], [8, "2/3"], [9, "3/4"], [12, "full"]]
@@ -5796,14 +5700,14 @@ Item {
                     : "Sections that fit side by side share a row; drag one to either side of another to pair them."
               color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
             }
-            OptRow {
+            Segmented {
               visible: efCol.secMode
               label: "Align in row"
               options: [["top", "top"], ["middle", "middle"], ["bottom", "bottom"]]
               current: root.setting(root.editSection, "align") || "top"
               onPicked: function(v) { root.setSetting(root.editSection, "align", v) }
             }
-            OptRow {
+            Segmented {
               visible: efCol.secMode
               label: "Background"
               options: [[false, "none"], [true, "card"]]
@@ -5844,12 +5748,11 @@ Item {
               MouseArea { id: resetTrim2Mouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.saveCrop(root.editSection, 0, 0) }
             }
             // every section but the app list can be pinned
-            OptRow {
+            SwitchRow {
               visible: efCol.secMode && root.editSection !== "apps"
               label: "Pin in position"
-              options: [[true, "on"], [false, "off"]]
-              current: root.setting(root.editSection, "pinned") === true
-              onPicked: function(v) { root.setSetting(root.editSection, "pinned", v) }
+              on: root.setting(root.editSection, "pinned") === true
+              onToggled: function(v) { root.setSetting(root.editSection, "pinned", v) }
             }
             Text {
               visible: efCol.secMode && root.editSection !== "apps" && root.setting(root.editSection, "pinned") === true
@@ -5878,15 +5781,15 @@ Item {
               Layout.fillWidth: true
               spacing: 6
             StepRow { label: "Width"; value: root.sidebarWidth; step: 20; min: 220; max: 400; suffix: " px"; onChanged: function(v) { root.setSetting("", "width", v) } }
-            OptRow { label: "Background"; options: [["solid", "solid"], ["glass", "see-through"]]; current: root.setting("general", "background"); onPicked: function(v) { root.setSetting("general", "background", v) } }
-            OptRow { label: "Auto-hide"; options: [[true, "on"], [false, "off"]]; current: root.setting("general", "autohide"); onPicked: function(v) { root.setSetting("general", "autohide", v) } }
-            OptRow { visible: root.setting("general", "autohide") === true; Layout.leftMargin: 12; label: "› When it appears"; options: [["float", "over windows"], ["push", "push windows"]]; current: root.setting("general", "autohideMode"); onPicked: function(v) { root.setSetting("general", "autohideMode", v) } }
-            OptRow { visible: root.setting("general", "autohide") === true; Layout.leftMargin: 12; label: "› Hidden edge"; options: [["show", "show"], ["hide", "hide"]]; current: root.setting("general", "autohideEdge"); onPicked: function(v) { root.setSetting("general", "autohideEdge", v) } }
+            Segmented { label: "Background"; options: [["solid", "solid"], ["glass", "see-through"]]; current: root.setting("general", "background"); onPicked: function(v) { root.setSetting("general", "background", v) } }
+            SwitchRow { label: "Auto-hide"; on: root.setting("general", "autohide") === true; onToggled: function(v) { root.setSetting("general", "autohide", v) } }
+            Segmented { visible: root.setting("general", "autohide") === true; Layout.leftMargin: 12; label: "› When it appears"; options: [["float", "over windows"], ["push", "push windows"]]; current: root.setting("general", "autohideMode"); onPicked: function(v) { root.setSetting("general", "autohideMode", v) } }
+            Segmented { visible: root.setting("general", "autohide") === true; Layout.leftMargin: 12; label: "› Hidden edge"; options: [["show", "show"], ["hide", "hide"]]; current: root.setting("general", "autohideEdge"); onPicked: function(v) { root.setSetting("general", "autohideEdge", v) } }
             // the windows' look (Hyprland), not just the sidebar's
-            EdHeading { text: "CORNERS & BORDERS" }
-            OptRow { label: "Apply to"; options: [["windows", "windows"], ["sidebar", "sidebar"], ["both", "both"]]; current: root.lookScope; onPicked: function(v) { root.setSetting("general", "lookScope", v) } }
-            OptRow { label: "Corners"; options: [[0, "square"], [6, "6"], [10, "10"], [16, "16"]]; current: Number(root.setting("general", "windowRounding")); onPicked: function(v) { root.setSetting("general", "windowRounding", v) } }
-            OptRow { label: "Borders"; options: [[0, "none"], [1, "1"], [2, "2"], [3, "3"]]; current: Number(root.setting("general", "windowBorder")); onPicked: function(v) { root.setSetting("general", "windowBorder", v) } }
+            Caption { text: "CORNERS & BORDERS" }
+            Segmented { label: "Apply to"; options: [["windows", "windows"], ["sidebar", "sidebar"], ["both", "both"]]; current: root.lookScope; onPicked: function(v) { root.setSetting("general", "lookScope", v) } }
+            Segmented { label: "Corners"; options: [[0, "square"], [6, "6"], [10, "10"], [16, "16"]]; current: Number(root.setting("general", "windowRounding")); onPicked: function(v) { root.setSetting("general", "windowRounding", v) } }
+            Segmented { label: "Borders"; options: [[0, "none"], [1, "1"], [2, "2"], [3, "3"]]; current: Number(root.setting("general", "windowBorder")); onPicked: function(v) { root.setSetting("general", "windowBorder", v) } }
             Text {
               Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
               text: root.lookScope === "windows" ? "Your windows' corners and borders."
@@ -5895,7 +5798,7 @@ Item {
               color: root.dim; font.family: root.fontFamily; font.pixelSize: 10
             }
             // profiles: saved layouts to switch between
-            EdHeading { text: "PROFILES" }
+            Caption { text: "PROFILES" }
             Flow {
               Layout.fillWidth: true
               spacing: 12
@@ -5916,11 +5819,10 @@ Item {
                 MouseArea { id: prNew; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.profileNaming = true }
               }
             }
-            Rectangle {
+            InputBox {
               visible: root.profileNaming
               Layout.fillWidth: true
-              Layout.preferredHeight: 26
-              radius: 4; color: "transparent"; border.width: 1; border.color: root.dim
+              focused: profileInput.activeFocus
               TextInput {
                 id: profileInput
                 anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
@@ -7206,32 +7108,221 @@ Item {
           property string label: ""
           property string hint: ""
           property bool on: false
-          signal toggled()
+          signal toggled(bool value)       // value: the new state (!on)
           Layout.fillWidth: true
-          implicitHeight: 22
-          MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sw.toggled() }
+          implicitHeight: 28
+          activeFocusOnTab: true
+          opacity: enabled ? 1 : 0.35
+          Keys.onSpacePressed: sw.toggled(!sw.on)
+          Keys.onReturnPressed: sw.toggled(!sw.on)
+          // hover fills the row, reaching 6 px past the label on each side
+          Rectangle { x: -6; width: parent.width + 12; height: parent.height; radius: 6; color: swMouse.containsMouse ? root.tint(0.06) : "transparent" }
+          MouseArea { id: swMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sw.toggled(!sw.on) }
           RowLayout {
             anchors.fill: parent
             spacing: 8
             Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: sw.label; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11; elide: Text.ElideRight }
             Text { visible: sw.hint !== ""; textFormat: Text.PlainText; text: sw.hint; color: root.dim; font.family: root.fontFamily; font.pixelSize: 9; elide: Text.ElideRight; Layout.maximumWidth: 120 }
-            Row {
-              Repeater {
-                model: [[true, "on"], [false, "off"]]
-                Row {
-                  required property var modelData
-                  required property int index
-                  Text { visible: index > 0; textFormat: Text.PlainText; text: " / "; color: root.dim; font.family: root.fontFamily; font.pixelSize: 11 }
-                  Text {
-                    readonly property bool sel: sw.on === modelData[0]
-                    textFormat: Text.PlainText; text: modelData[1]
-                    color: sel || swOpt.containsMouse ? root.foreground : root.dim
-                    font.family: root.fontFamily; font.pixelSize: 11; font.bold: sel; font.underline: sel
-                    MouseArea { id: swOpt; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!parent.sel) sw.toggled() }
-                  }
+            Toggle { on: sw.on; hovered: swMouse.containsMouse; focused: sw.activeFocus }
+          }
+        }
+        // the pill switch on its own (SwitchRow puts a label in front of it):
+        // 30×16 track, 12 px knob; track 0.16 off / foreground on
+        component Toggle: Item {
+          id: tg
+          property bool on: false
+          property bool hovered: false
+          property bool focused: false
+          implicitWidth: 30
+          implicitHeight: 16
+          Rectangle { visible: tg.focused; anchors.fill: parent; anchors.margins: -3; radius: 11; color: "transparent"; border.width: 1; border.color: root.dim }
+          Rectangle {
+            anchors.fill: parent
+            radius: 8
+            color: tg.on ? root.foreground : root.tint(0.16)
+            Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+          }
+          Rectangle {
+            width: 12; height: 12; radius: 6
+            anchors.verticalCenter: parent.verticalCenter
+            x: tg.on ? parent.width - width - 2 : 2
+            color: tg.on ? root.background : (tg.hovered ? root.foreground : root.dim)
+            Behavior on x { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+          }
+        }
+        // pick one of a few: "Label ...... [ a | b | c ]", one hairline group with
+        // 1 px dividers, the current option filled at 0.12 and bold. When the row is
+        // too narrow the options go under the label, splitting its width equally
+        // (and wrapping onto more lines if even that doesn't fit).
+        component Segmented: Item {
+          id: seg
+          property string label: ""
+          property var options: []      // [[value, text], ...]
+          property var current
+          signal picked(var value)
+          Layout.fillWidth: true
+          activeFocusOnTab: true
+          opacity: enabled ? 1 : 0.35
+          FontMetrics { id: segFm; font.family: root.fontFamily; font.pixelSize: 11; font.bold: true }
+          readonly property int n: options.length
+          readonly property var textW: options.map(function(o) { return Math.ceil(segFm.advanceWidth(String(o[1]))) })
+          readonly property var cellW: textW.map(function(w) { return w + 16 })
+          readonly property real naturalW: cellW.reduce(function(a, b) { return a + b }, 0)
+          readonly property real labelW: label === "" ? 0 : segLabel.implicitWidth + 12
+          readonly property bool stacked: labelW + naturalW > width
+          readonly property int cols: !stacked ? n : Math.max(1, Math.min(n, Math.floor(width / (Math.max.apply(null, textW.concat([0])) + 12))))
+          readonly property int rows: Math.max(1, Math.ceil(n / cols))
+          readonly property int curIndex: { for (var i = 0; i < n; i++) if (options[i][0] === current) return i; return -1 }
+          implicitHeight: (stacked && label !== "" ? segLabel.implicitHeight + 4 : 0) + rows * 24
+          Keys.onLeftPressed: if (seg.n) seg.picked(seg.options[Math.max(0, seg.curIndex - 1)][0])
+          Keys.onRightPressed: if (seg.n) seg.picked(seg.options[Math.min(seg.n - 1, seg.curIndex + 1)][0])
+          Text {
+            id: segLabel
+            visible: seg.label !== ""
+            y: seg.stacked ? 0 : (parent.height - height) / 2
+            width: Math.min(implicitWidth, parent.width)
+            elide: Text.ElideRight
+            textFormat: Text.PlainText; text: seg.label; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11
+          }
+          Item {
+            id: segGroup
+            x: seg.stacked ? 0 : parent.width - width
+            y: seg.stacked && seg.label !== "" ? segLabel.implicitHeight + 4 : 0
+            width: seg.stacked ? parent.width : seg.naturalW
+            height: seg.rows * 24
+            Rectangle { visible: seg.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: 6; color: "transparent"; border.width: 1; border.color: root.dim }
+            Repeater {
+              model: seg.options
+              Item {
+                id: segCell
+                required property var modelData
+                required property int index
+                readonly property bool sel: seg.current === modelData[0]
+                readonly property int r: Math.floor(index / seg.cols)
+                readonly property int c: index % seg.cols
+                readonly property int inRow: r === seg.rows - 1 ? seg.n - r * seg.cols : seg.cols
+                readonly property bool lastInRow: c === inRow - 1
+                x: seg.stacked ? c * segGroup.width / inRow : seg.cellW.slice(0, index).reduce(function(a, b) { return a + b }, 0)
+                y: r * 24
+                width: seg.stacked ? segGroup.width / inRow : seg.cellW[index]
+                height: 24
+                Rectangle {
+                  anchors.fill: parent; anchors.margins: 1
+                  color: segCell.sel ? root.tint(0.12) : (cellMouse.containsMouse ? root.tint(0.06) : "transparent")
+                  topLeftRadius: segCell.r === 0 && segCell.c === 0 ? 3 : 0
+                  topRightRadius: segCell.r === 0 && segCell.lastInRow ? 3 : 0
+                  bottomLeftRadius: segCell.r === seg.rows - 1 && segCell.c === 0 ? 3 : 0
+                  bottomRightRadius: segCell.r === seg.rows - 1 && segCell.lastInRow ? 3 : 0
                 }
+                Rectangle { visible: segCell.c > 0; width: 1; height: parent.height; color: root.faint }
+                Rectangle { visible: segCell.r > 0; width: parent.width; height: 1; color: root.faint }
+                Text {
+                  anchors.fill: parent; anchors.leftMargin: 4; anchors.rightMargin: 4
+                  horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                  elide: Text.ElideRight
+                  textFormat: Text.PlainText; text: segCell.modelData[1]
+                  color: segCell.sel || cellMouse.containsMouse ? root.foreground : root.dim
+                  font.family: root.fontFamily; font.pixelSize: 11; font.bold: segCell.sel
+                }
+                MouseArea { id: cellMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: seg.picked(segCell.modelData[0]) }
               }
             }
+            Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 1; border.color: root.faint }
+          }
+        }
+        // a small text button: 24 high, radius 4, Small label. Outlined faint (dim
+        // and 0.06 on hover); primary is the one solid fill on screen (Save).
+        component Btn: Rectangle {
+          id: btn
+          property string text: ""
+          property bool primary: false
+          signal clicked()
+          implicitWidth: btnText.implicitWidth + 20
+          implicitHeight: 24
+          radius: 4
+          opacity: enabled ? (btn.primary && btnMouse.containsMouse ? 0.8 : 1) : 0.35
+          color: btn.primary ? root.foreground : (btnMouse.containsMouse ? root.tint(0.06) : "transparent")
+          border.width: btn.primary ? 0 : 1
+          border.color: btnMouse.containsMouse ? root.dim : root.faint
+          activeFocusOnTab: true
+          Keys.onSpacePressed: btn.clicked()
+          Keys.onReturnPressed: btn.clicked()
+          Rectangle { visible: btn.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: 6; color: "transparent"; border.width: 1; border.color: root.dim }
+          Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text
+            color: btn.primary ? root.background : (btnMouse.containsMouse ? root.foreground : root.dim)
+            font.family: root.fontFamily; font.pixelSize: 10; font.bold: btn.primary }
+          MouseArea { id: btnMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: btn.clicked() }
+        }
+        // a number with − and +: "Label ...... [ − | 200 px | + ]", the same hairline
+        // group as Segmented. Buttons are 22×22; the value is Body, its unit dim. At
+        // the min or max that button fades to 0.16 and stops responding.
+        component StepRow: Item {
+          id: srow
+          property string label: ""
+          property real value: 0
+          property real step: 1
+          property real min: 0
+          property real max: 100
+          property string suffix: ""     // " px", " s", "×" …: shown dim after the value
+          signal changed(real value)
+          Layout.fillWidth: true
+          implicitHeight: 28
+          activeFocusOnTab: true
+          opacity: enabled ? 1 : 0.35
+          readonly property int decimals: srow.step < 1 ? 1 : 0
+          function nudge(d) { srow.changed(Number(Math.max(srow.min, Math.min(srow.max, srow.value + d * srow.step)).toFixed(srow.decimals))) }
+          Keys.onLeftPressed: srow.nudge(-1)
+          Keys.onDownPressed: srow.nudge(-1)
+          Keys.onRightPressed: srow.nudge(1)
+          Keys.onUpPressed: srow.nudge(1)
+          Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - srowCtl.width - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: srow.label; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11 }
+          Item {
+            id: srowCtl
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: 22 + srowVal.width + 22 + 2
+            height: 24
+            Rectangle { visible: srow.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: 6; color: "transparent"; border.width: 1; border.color: root.dim }
+            Repeater {
+              model: [-1, 1]
+              Item {
+                id: sbtn
+                required property int modelData
+                readonly property bool off: modelData < 0 ? srow.value <= srow.min : srow.value >= srow.max
+                x: modelData < 0 ? 1 : srowCtl.width - width - 1
+                y: 1
+                width: 22; height: 22
+                Rectangle {
+                  anchors.fill: parent
+                  color: sbtnMouse.containsMouse && !sbtn.off ? root.tint(0.06) : "transparent"
+                  topLeftRadius: sbtn.modelData < 0 ? 3 : 0; bottomLeftRadius: sbtn.modelData < 0 ? 3 : 0
+                  topRightRadius: sbtn.modelData > 0 ? 3 : 0; bottomRightRadius: sbtn.modelData > 0 ? 3 : 0
+                }
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText; text: sbtn.modelData < 0 ? "−" : "+"
+                  color: sbtn.off ? root.tint(0.16) : (sbtnMouse.containsMouse ? root.foreground : root.dim)
+                  font.family: root.fontFamily; font.pixelSize: 12
+                }
+                MouseArea { id: sbtnMouse; anchors.fill: parent; enabled: !sbtn.off; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: srow.nudge(sbtn.modelData) }
+              }
+            }
+            Rectangle {
+              id: srowVal
+              x: 23
+              width: Math.max(58, srowNum.implicitWidth + srowUnit.implicitWidth + 12)
+              height: parent.height
+              color: "transparent"
+              Rectangle { width: 1; height: parent.height; color: root.faint }
+              Rectangle { x: parent.width - 1; width: 1; height: parent.height; color: root.faint }
+              Row {
+                anchors.centerIn: parent
+                spacing: 0
+                Text { id: srowNum; textFormat: Text.PlainText; text: Number(srow.value.toFixed(srow.decimals)); color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11 }
+                Text { id: srowUnit; anchors.baseline: srowNum.baseline; textFormat: Text.PlainText; text: srow.suffix; color: root.dim; font.family: root.fontFamily; font.pixelSize: 11 }
+              }
+            }
+            Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 1; border.color: root.faint }
           }
         }
         component SliderRow: Item {
@@ -7408,14 +7499,14 @@ Item {
           Layout.fillWidth: true
           spacing: 8
           Text { Layout.preferredWidth: 44; textFormat: Text.PlainText; text: fr.label; color: root.dim; font.family: root.fontFamily; font.pixelSize: 10 }
-          Rectangle {
+          InputBox {
             Layout.fillWidth: true
-            Layout.preferredHeight: 26
-            color: "transparent"
-            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: fr.editing ? root.foreground : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.3) }
+            focused: fr.editing
             TextInput {
               id: frInput
               anchors.fill: parent
+              anchors.leftMargin: 8
+              anchors.rightMargin: 8
               verticalAlignment: TextInput.AlignVCenter
               color: root.foreground
               font.family: root.fontFamily; font.pixelSize: 11
@@ -7437,6 +7528,21 @@ Item {
               onClicked: { root.qsTyping = fr.fieldId; Qt.callLater(function() { frInput.forceActiveFocus(); frInput.selectAll() }) }
             }
           }
+        }
+        // the one input style (FieldRow, the editor's OptField, the add-section search):
+        // 26 high, radius 4, 1 px faint outline at rest, dim while typing, 0.06 on hover.
+        // Put the TextInput (8 px side margins) and a 10 px dim placeholder inside.
+        component InputBox: Rectangle {
+          id: ib
+          property bool focused: false
+          implicitHeight: 26
+          Layout.preferredHeight: 26
+          radius: 4
+          color: ibHover.hovered && !ib.focused ? root.tint(0.06) : "transparent"
+          border.width: 1
+          border.color: ib.focused ? root.dim : root.faint
+          opacity: enabled ? 1 : 0.35
+          HoverHandler { id: ibHover; cursorShape: Qt.IBeamCursor }
         }
         // an open section: a dashed box; its SectionHeader sits on the top edge as the label
         component SectionBody: Item {
@@ -8265,25 +8371,13 @@ Item {
                         Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: dRow.modelData.name + " · " + root.displaySummary(dRow.modelData) + (dRow.modelData.focused ? " · focused" : ""); color: root.dim; font.family: root.fontFamily; font.pixelSize: 9; elide: Text.ElideRight }
                       }
                       // on/off (the last display that's on can't be turned off)
-                      Row {
+                      Toggle {
                         visible: root.displays.length > 1
                         opacity: dRow.lastOn ? 0.35 : 1
-                        Repeater {
-                          model: [[true, "on"], [false, "off"]]
-                          Row {
-                            required property var modelData
-                            required property int index
-                            Text { visible: index > 0; textFormat: Text.PlainText; text: " / "; color: root.dim; font.family: root.fontFamily; font.pixelSize: 11 }
-                            Text {
-                              readonly property bool sel: !dRow.modelData.disabled === modelData[0]
-                              textFormat: Text.PlainText; text: modelData[1]
-                              color: sel || dOpt.containsMouse ? root.foreground : root.dim
-                              font.family: root.fontFamily; font.pixelSize: 11; font.bold: sel; font.underline: sel
-                              MouseArea { id: dOpt; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: dRow.lastOn ? Qt.ArrowCursor : Qt.PointingHandCursor
-                                onClicked: if (!parent.sel && !dRow.lastOn) root.setDisplayEnabled(dRow.modelData.name, modelData[0]) }
-                            }
-                          }
-                        }
+                        on: !dRow.modelData.disabled
+                        hovered: dOpt.containsMouse && !dRow.lastOn
+                        MouseArea { id: dOpt; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: dRow.lastOn ? Qt.ArrowCursor : Qt.PointingHandCursor
+                          onClicked: if (!dRow.lastOn) root.setDisplayEnabled(dRow.modelData.name, !!dRow.modelData.disabled) }
                       }
                     }
                   }
@@ -8586,46 +8680,6 @@ Item {
               spacing: 8
               Text { textFormat: Text.PlainText; text: cap.text; color: root.dim; font.family: root.fontFamily; font.pixelSize: 9; font.letterSpacing: 1 }
               Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.faint }
-            }
-            // pick one: "Label ...... a / b / c", the current one bold and underlined
-            // (the options go under the label when they don't fit beside it)
-            component Segmented: Item {
-              id: seg
-              property string label: ""
-              property var options: []      // [[value, label], ...]
-              property string current: ""
-              signal picked(string value)
-              Layout.fillWidth: true
-              readonly property bool stacked: seg.label !== "" && segLabel.implicitWidth + 12 + segOpts.implicitWidth > width
-              implicitHeight: stacked ? segLabel.implicitHeight + segOpts.implicitHeight + 4 : Math.max(22, segOpts.implicitHeight)
-              Text {
-                id: segLabel
-                visible: seg.label !== ""
-                y: seg.stacked ? 0 : (parent.height - height) / 2
-                width: Math.min(implicitWidth, parent.width)
-                elide: Text.ElideRight
-                textFormat: Text.PlainText; text: seg.label; color: root.foreground; font.family: root.fontFamily; font.pixelSize: 11
-              }
-              Row {
-                id: segOpts
-                x: seg.label === "" || seg.stacked ? (seg.stacked ? parent.width - width : 0) : parent.width - width
-                y: seg.stacked ? segLabel.implicitHeight + 4 : (parent.height - height) / 2
-                Repeater {
-                  model: seg.options
-                  Row {
-                    required property var modelData
-                    required property int index
-                    Text { visible: index > 0; textFormat: Text.PlainText; text: " / "; color: root.dim; font.family: root.fontFamily; font.pixelSize: 11 }
-                    Text {
-                      readonly property bool sel: seg.current === modelData[0]
-                      textFormat: Text.PlainText; text: modelData[1]
-                      color: sel || sgMouse.containsMouse ? root.foreground : root.dim
-                      font.family: root.fontFamily; font.pixelSize: 11; font.bold: sel; font.underline: sel
-                      MouseArea { id: sgMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: seg.picked(modelData[0]) }
-                    }
-                  }
-                }
-              }
             }
 
             Rectangle {
