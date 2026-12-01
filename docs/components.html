@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>jake.sidebar · components</title>
+<!--
+  The visual half of DESIGN.md §4: every control in each of its states, at real
+  px size. The colours stand in for one theme; in the sidebar they all come from
+  the five tokens (see DESIGN.md §2). Keep this page in step with Sidebar.qml.
+-->
+<style>
+:root{
+  --fg:#e8e6e3; --bg:#0a0a0a; --urgent:#7aa2f7;
+  --dim:rgba(232,230,227,.55); --faint:rgba(232,230,227,.12);
+  --a05:rgba(232,230,227,.05); --a06:rgba(232,230,227,.06); --a12:rgba(232,230,227,.12);
+  --a16:rgba(232,230,227,.16); --u18:rgba(122,162,247,.18);
+  --font:"JetBrainsMono Nerd Font","JetBrains Mono",ui-monospace,monospace;
+  --page:#161616; --ink:#9a9a9a; --rule:#2a2a2a;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--fg);font-family:var(--font);padding:40px 48px 80px}
+h1{font-size:18px;font-weight:700}
+.lede{font-size:12px;color:var(--ink);max-width:880px;margin-top:8px;line-height:1.6}
+.lede a{color:var(--fg)}
+h2{font-size:13px;font-weight:700;margin:48px 0 6px;letter-spacing:.04em;text-transform:uppercase}
+.desc{font-size:11px;color:var(--ink);margin-bottom:14px;max-width:900px;line-height:1.6}
+.panel{background:var(--bg);width:280px;padding:16px;outline:1px solid var(--rule);position:relative}
+.w220{width:220px}
+.col{display:flex;flex-direction:column;gap:6px}
+.opts{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.small{font-size:10px;color:var(--dim)}
+.cap{font-size:9px;letter-spacing:1px;text-transform:uppercase;color:var(--dim);display:flex;align-items:center;gap:8px;margin-top:4px}
+.cap::after{content:"";flex:1;height:1px;background:var(--faint)}
+.cap.bare::after{display:none}
+u{text-decoration:none;color:var(--dim)}
+.dis{opacity:.35}
+.ring{outline:1px solid var(--dim);outline-offset:3px}
+
+/* SwitchRow */
+.row{display:flex;align-items:center;gap:8px;height:28px;font-size:11px;position:relative}
+.row::before{content:"";position:absolute;left:-6px;right:-6px;top:0;bottom:0;border-radius:6px}
+.row.hov::before{background:var(--a06)}
+.row>*{position:relative}
+.row .l{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .h{font-size:9px;color:var(--dim)}
+.tg{position:relative;flex:none;display:inline-block;width:30px;height:16px;border-radius:8px;background:var(--a16)}
+.tg i{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:6px;background:var(--dim)}
+.tg.on{background:var(--fg)} .tg.on i{left:16px;background:var(--bg)}
+.row.hov .tg:not(.on) i{background:var(--fg)}
+
+/* Segmented */
+.seg-row{display:flex;align-items:center;gap:12px;min-height:24px;font-size:11px}
+.seg-row .l{flex:1;white-space:nowrap}
+.seg-row.stack{flex-direction:column;align-items:stretch;gap:4px}
+.seg{display:flex;border:1px solid var(--faint);border-radius:4px;overflow:hidden;font-size:11px}
+.seg span{height:22px;line-height:22px;padding:0 8px;color:var(--dim);border-left:1px solid var(--faint);white-space:nowrap;text-align:center}
+.seg span:first-child{border-left:0}
+.stack .seg span{flex:1;padding:0 4px}
+.seg span.on{background:var(--a12);color:var(--fg);font-weight:700}
+.seg span.hov{background:var(--a06);color:var(--fg)}
+
+/* StepRow */
+.step{display:flex;align-items:center;border:1px solid var(--faint);border-radius:4px;height:24px;font-size:11px;flex:none}
+.step .bt{width:22px;height:22px;display:grid;place-items:center;font-size:12px;color:var(--dim)}
+.step .bt.hov{background:var(--a06);color:var(--fg)}
+.step .bt.off{color:var(--a16)}
+.step .v{min-width:58px;padding:0 6px;text-align:center;border-left:1px solid var(--faint);border-right:1px solid var(--faint);line-height:22px;height:22px}
+
+/* InputBox */
+.fld{height:26px;border:1px solid var(--faint);border-radius:4px;padding:0 8px;display:flex;align-items:center;font-size:11px;flex:1}
+.fld.ph{color:var(--dim);font-size:10px}
+.fld.hov{background:var(--a06)}
+.fld.fo{border-color:var(--dim)}
+.caret{display:inline-block;width:1px;height:13px;background:var(--fg);margin-left:1px}
+.flab{font-size:11px;margin-bottom:4px}
+.frow{display:flex;align-items:center;gap:8px}
+.frow .fl{width:44px;font-size:10px;color:var(--dim)}
+
+/* ChoiceRow */
+.choice{display:flex;align-items:center;height:30px;padding:0 10px;border-radius:6px;font-size:11px;color:var(--dim);border:1px solid var(--faint);gap:8px}
+.choice .l{flex:1}
+.choice.on{border:2px solid var(--fg);color:var(--fg);font-weight:700;padding:0 9px}
+.choice.hov{background:var(--a06)}
+
+/* SectionHeader */
+.shd{display:flex;align-items:center;gap:10px;height:34px;padding:0 6px;border-radius:6px;font-size:12px}
+.shd .ic{width:16px;text-align:center;font-size:13px}
+.shd .sp{flex:1}
+.shd .st{font-size:10px;color:var(--dim)} .shd .ch{color:var(--dim)}
+.shd.hov{background:var(--a06)}
+
+/* Btn + footer */
+.btn{height:24px;padding:0 10px;border-radius:4px;font-size:10px;display:inline-grid;place-items:center;border:1px solid var(--faint);color:var(--dim)}
+.btn.hov{background:var(--a06);color:var(--fg);border-color:var(--dim)}
+.btn.pri{background:var(--fg);color:var(--bg);font-weight:700;border-color:var(--fg)}
+.fbtn{height:28px;border-radius:6px;background:var(--a05);display:grid;place-items:center;font-size:10px;color:var(--dim)}
+.fbtn.hov{background:var(--a12)}
+
+/* reference table */
+table.ref{border-collapse:collapse;background:var(--bg);outline:1px solid var(--rule)}
+.ref th{font-size:9px;letter-spacing:1px;text-transform:uppercase;color:var(--ink);font-weight:400;text-align:left;padding:10px 14px;border-bottom:1px solid var(--rule)}
+.ref td{padding:12px 14px;border-bottom:1px solid #161616;vertical-align:middle;width:200px}
+.ref td:first-child{width:130px;font-size:10px;color:var(--ink);line-height:1.5}
+.ref td:first-child b{display:block;color:var(--fg);font-size:11px;margin-bottom:2px}
+.na{font-size:10px;color:#4a4a4a}
+
+/* edit mode */
+.sec{position:relative;padding:8px;--c:var(--faint);background:
+  linear-gradient(var(--c),var(--c)) 0 0/8px 1px no-repeat, linear-gradient(var(--c),var(--c)) 0 0/1px 8px no-repeat,
+  linear-gradient(var(--c),var(--c)) 100% 0/8px 1px no-repeat, linear-gradient(var(--c),var(--c)) 100% 0/1px 8px no-repeat,
+  linear-gradient(var(--c),var(--c)) 0 100%/8px 1px no-repeat, linear-gradient(var(--c),var(--c)) 0 100%/1px 8px no-repeat,
+  linear-gradient(var(--c),var(--c)) 100% 100%/8px 1px no-repeat, linear-gradient(var(--c),var(--c)) 100% 100%/1px 8px no-repeat}
+.sec .nm{position:absolute;left:2px;bottom:100%;font-size:9px;letter-spacing:1px;text-transform:uppercase;line-height:13px;display:none}
+.sec .x{position:absolute;right:0;bottom:100%;width:15px;height:13px;border:1px solid var(--dim);border-radius:2px;font-size:8px;color:var(--dim);display:none;place-items:center}
+.sec.hv{--c:var(--dim)} .sec.hv .nm{display:block;color:var(--fg)} .sec.hv .x{display:grid}
+.sec.ed{background:none;outline:1px solid var(--fg);outline-offset:-1px}
+.sec.ed .nm{display:block;left:0;background:var(--fg);color:var(--bg);font-weight:700;padding:0 5px}
+.sec.ed .x{display:grid}
+.sec.drop{background:var(--u18);border-radius:6px}
+.ehd{display:flex;flex-direction:column;gap:8px}
+.ehd .r{display:flex;align-items:center;gap:6px}
+.ehd .r.links{gap:12px;font-size:11px;color:var(--dim)}
+.sp{flex:1}
+.box{border:1px solid var(--faint);border-top-color:var(--fg);background:var(--bg)}
+.box .bh{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;border-bottom:1px solid var(--faint)}
+.box .bh .t{flex:1;font-size:9px;letter-spacing:1px;font-weight:700}
+.box .bb{padding:11px 12px 12px}
+</style></head>
+<body>
+
+<h1>jake.sidebar · components</h1>
+<p class="lede">Every control in each of its states, drawn at real px size. This is the visual half of <a href="DESIGN.md#4-components">DESIGN.md §4</a>; the numbers there are the source. Colours here stand in for one theme. In the sidebar every colour is one of the five tokens or <code>foreground</code> at an alpha step (0.05 · 0.06 · 0.12 · 0.16, and <code>urgent</code> at 0.18).</p>
+
+<h2>Tokens</h2>
+<div class="panel" style="width:auto;display:inline-flex;gap:18px;align-items:flex-end">
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--fg)"></div><span class="small">foreground</span></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--dim)"></div><span class="small">dim .55</span></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--faint)"></div><span class="small">faint .12</span></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--bg);outline:1px solid var(--faint)"></div><span class="small">background</span></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--urgent)"></div><span class="small">urgent</span></div>
+  <div style="width:1px;height:60px;background:var(--faint);margin:0 6px"></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--a05)"></div><span class="small">.05 rest</span></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--a06)"></div><span class="small">.06 hover</span></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--a12)"></div><span class="small">.12 selected</span></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--a16)"></div><span class="small">.16 track</span></div>
+  <div class="col" style="gap:4px;align-items:center"><div style="width:44px;height:44px;background:var(--u18)"></div><span class="small">urgent .18</span></div>
+</div>
+
+<h2>States</h2>
+<p class="desc">Hover fills at 0.06 and brightens text. Disabled is the whole control at 35%. Keyboard focus is a 1 px <code>dim</code> ring 3 px outside. “n/a” marks a state the control doesn't have.</p>
+<table class="ref">
+  <tr><th></th><th>Rest</th><th>Hover</th><th>On / selected</th><th>Disabled</th><th>Focused</th></tr>
+  <tr><td><b>SwitchRow</b>row 28 · track 30×16 · knob 12 · 120 ms</td>
+    <td><div class="row"><span class="l">Wi-Fi</span><span class="tg"><i></i></span></div></td>
+    <td><div class="row hov"><span class="l">Wi-Fi</span><span class="tg"><i></i></span></div></td>
+    <td><div class="row"><span class="l">Wi-Fi</span><span class="tg on"><i></i></span></div></td>
+    <td><div class="row dis"><span class="l">Wi-Fi</span><span class="tg on"><i></i></span></div></td>
+    <td><div class="row"><span class="l">Wi-Fi</span><span class="tg ring"><i></i></span></div></td></tr>
+  <tr><td><b>Segmented</b>24 high · r4 · hairline · selected .12 bold</td>
+    <td><div class="seg" style="display:inline-flex"><span>Saver</span><span>Bal</span><span>Perf</span></div></td>
+    <td><div class="seg" style="display:inline-flex"><span class="hov">Saver</span><span>Bal</span><span>Perf</span></div></td>
+    <td><div class="seg" style="display:inline-flex"><span>Saver</span><span class="on">Bal</span><span>Perf</span></div></td>
+    <td><div class="seg dis" style="display:inline-flex"><span>Saver</span><span class="on">Bal</span><span>Perf</span></div></td>
+    <td><div class="seg ring" style="display:inline-flex"><span>Saver</span><span class="on">Bal</span><span>Perf</span></div></td></tr>
+  <tr><td><b>StepRow</b>buttons 22×22 · value Body · unit dim</td>
+    <td><div class="step" style="display:inline-flex"><span class="bt">−</span><span class="v">200 <u>px</u></span><span class="bt">+</span></div></td>
+    <td><div class="step" style="display:inline-flex"><span class="bt">−</span><span class="v">200 <u>px</u></span><span class="bt hov">+</span></div></td>
+    <td><span class="na">n/a</span><div class="small" style="margin-top:6px">at min:</div><div class="step" style="display:inline-flex;margin-top:4px"><span class="bt off">−</span><span class="v">40 <u>px</u></span><span class="bt">+</span></div></td>
+    <td><div class="step dis" style="display:inline-flex"><span class="bt">−</span><span class="v">200 <u>px</u></span><span class="bt">+</span></div></td>
+    <td><div class="step ring" style="display:inline-flex"><span class="bt">−</span><span class="v">200 <u>px</u></span><span class="bt">+</span></div></td></tr>
+  <tr><td><b>InputBox</b>26 · r4 · faint → dim</td>
+    <td><div class="fld ph">Not set</div></td>
+    <td><div class="fld hov ph">Not set</div></td>
+    <td><div class="fld">Copenhagen</div></td>
+    <td><div class="fld ph dis">Not set</div></td>
+    <td><div class="fld fo">Copen<span class="caret"></span></div></td></tr>
+  <tr><td><b>ChoiceRow</b>30 · r6 · outlined tile</td>
+    <td><div class="choice"><span class="l">MPG 274U</span></div></td>
+    <td><div class="choice hov"><span class="l">MPG 274U</span></div></td>
+    <td><div class="choice on"><span class="l">USB Audio</span></div></td>
+    <td><div class="choice dis"><span class="l">HDMI 2</span></div></td>
+    <td><span class="na">n/a</span></td></tr>
+  <tr><td><b>SectionHeader</b>34 · r6</td>
+    <td><div class="shd"><span class="ic">◐</span><span class="sp">Sound</span><span class="st">44%</span><span class="ch">›</span></div></td>
+    <td><div class="shd hov"><span class="ic">◐</span><span class="sp">Sound</span><span class="st">44%</span><span class="ch">›</span></div></td>
+    <td><div class="shd"><span class="ic">◐</span><b class="sp">Sound</b><span class="st">44%</span><span class="ch">˅</span></div></td>
+    <td><span class="na">n/a</span></td>
+    <td><span class="na">n/a</span></td></tr>
+  <tr><td><b>Btn</b>24 · r4 · Save is the only solid fill</td>
+    <td><span class="btn">Cancel</span> <span class="btn pri">Save</span></td>
+    <td><span class="btn hov">Cancel</span> <span class="btn pri" style="opacity:.8">Save</span></td>
+    <td><span class="na">n/a</span></td>
+    <td><span class="btn dis">Cancel</span></td>
+    <td><span class="btn ring">Cancel</span></td></tr>
+  <tr><td><b>Footer button</b>28 · r6 · .05 → .12</td>
+    <td><div class="fbtn">✓ Rice up to date</div></td>
+    <td><div class="fbtn hov">✓ Rice up to date</div></td>
+    <td><div class="fbtn" style="background:var(--u18);color:var(--fg)">↓ Update rice · 3 new</div></td>
+    <td><span class="na">n/a</span></td>
+    <td><span class="na">n/a</span></td></tr>
+  <tr><td><b>Caption</b>9 · uppercase · tracked · hairline</td>
+    <td colspan="5"><div class="cap" style="width:240px">Output</div></td></tr>
+</table>
+
+<h2>Rows in a column</h2>
+<p class="desc">At the 220 px minimum width. A Segmented that doesn't fit beside its label goes under it and splits the width equally. <code>FieldRow</code> puts the label left (quick settings); <code>OptField</code> puts it above (the editor). The box is the same.</p>
+<div class="opts">
+  <div class="panel w220 col">
+    <div class="cap">Display</div>
+    <div class="row"><span class="l">Show seconds</span><span class="tg on"><i></i></span></div>
+    <div class="row hov"><span class="l">24-hour clock</span><span class="h">12h</span><span class="tg"><i></i></span></div>
+    <div class="seg-row"><span class="l">DNS</span><div class="seg"><span class="on">Auto</span><span>CF</span><span>Q9</span></div></div>
+    <div class="seg-row stack"><span class="l">Height</span><div class="seg"><span>fit content</span><span class="on">up to</span><span>fixed</span></div></div>
+    <div class="row"><span class="l">Max height</span><div class="step"><span class="bt">−</span><span class="v">200 <u>px</u></span><span class="bt">+</span></div></div>
+  </div>
+  <div class="panel w220 col" style="gap:10px">
+    <div class="cap">Git</div>
+    <div class="frow"><span class="fl">Name</span><div class="fld ph">Your name</div></div>
+    <div class="frow"><span class="fl">Email</span><div class="fld fo">you@<span class="caret"></span></div></div>
+    <div class="cap">Widget options</div>
+    <div><div class="flab">Web API key</div><div class="fld">••••••••••••c7e2</div><div class="small" style="margin-top:4px">Get a key at steamcommunity.com/dev/apikey</div></div>
+  </div>
+</div>
+
+<h2>Edit mode</h2>
+<p class="desc">Resting sections show 8 px <code>faint</code> corner ticks. Hover turns them <code>dim</code> and shows the name and ✕. The section being edited gets a square 1 px <code>foreground</code> frame with a name tab. The settings box floats over the column: square, <code>faint</code> outline, <code>foreground</code> top edge.</p>
+<div class="opts">
+  <div class="panel" style="width:auto;display:flex;gap:28px;padding:30px 24px 20px">
+    <div class="col" style="gap:6px"><div class="sec" style="width:150px"><span class="nm">clock</span><span class="x">✕</span><span style="font-size:11px">resting</span></div></div>
+    <div class="col" style="gap:6px"><div class="sec hv" style="width:150px"><span class="nm">clock</span><span class="x">✕</span><span style="font-size:11px">hovered</span></div></div>
+    <div class="col" style="gap:6px"><div class="sec ed" style="width:150px"><span class="nm">clock · editing</span><span class="x">✕</span><span style="font-size:11px">being edited</span></div></div>
+    <div class="col" style="gap:6px"><div class="sec drop" style="width:150px;background:var(--u18)"><span style="font-size:11px">drop target</span></div></div>
+  </div>
+</div>
+<div class="opts" style="margin-top:20px">
+  <div class="panel col" style="gap:14px">
+    <div class="ehd">
+      <div class="r"><span class="cap bare sp" style="margin:0;color:var(--fg)">Edit sidebar</span><span class="btn">Cancel</span><span class="btn pri">Save</span></div>
+      <div class="r links"><span>+ Add section</span><span class="dis">Undo</span><span class="sp"></span><span>Sidebar ›</span></div>
+      <div style="height:1px;background:var(--faint)"></div>
+    </div>
+    <div class="sec ed" style="margin-top:6px"><span class="nm">clock · editing</span><span class="x">✕</span><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:30px;font-weight:300">14:32</span><span class="small">Mon 30 Nov</span></div></div>
+    <div class="box" style="margin:0 -4px">
+      <div class="bh"><span class="t">CLOCK</span><span class="btn">Cancel</span><span class="btn pri">Save</span></div>
+      <div class="bb col">
+        <div class="row"><span class="l">Show in sidebar</span><span class="tg on"><i></i></span></div>
+        <div class="seg-row"><span class="l">Format</span><div class="seg"><span class="on">24h</span><span>12h</span></div></div>
+        <div class="row"><span class="l">Seconds</span><span class="tg"><i></i></span></div>
+        <div class="cap">Layout</div>
+        <div class="seg-row stack"><span class="l">Height</span><div class="seg"><span>fit content</span><span class="on">up to</span><span>fixed</span></div></div>
+        <div class="row"><span class="l">Max height</span><div class="step"><span class="bt">−</span><span class="v">200 <u>px</u></span><span class="bt">+</span></div></div>
+        <div class="small">Fits the content up to this height, then scrolls.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body></html>
