@@ -8,11 +8,16 @@
 #
 # Once per install: turn off Omarchy's dock (the sidebar lists apps itself)
 # and dock notifications top-left against the sidebar (notifications/, linked
-# in as its own plugin, jake.notifications), and Omarchy's pop-ups likewise
-# (polkit/, clipboard/, emojis/, image-picker/, reminders/, osd/). "Once" is remembered by
+# in as its own plugin, jake.notifications). "Once" is remembered by
 # .setup-done in this folder: it survives `omarchy plugin update`, so turning
 # the dock back on afterwards sticks, and goes away with the folder, so
 # removing and re-adding the plugin sets it up again.
+#
+# Once per pop-up: Omarchy's pop-ups drawn at the bottom of the sidebar
+# instead (polkit/, clipboard/, emojis/, image-picker/, reminders/, osd/).
+# Checked every start, so one an update adds is set up on machines that were
+# set up before it existed; each is remembered in .setup-popups, so putting
+# one back to Omarchy's afterwards sticks.
 #   setup.sh           as above
 #   setup.sh --force   redo the once-per-install part (install.sh)
 set -u
@@ -37,28 +42,43 @@ done
 # plugin can restart the shell)
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/jake-sidebar-setup.lock"
 flock 9
-[[ ${1:-} == --force ]] && rm -f "$done_file"
-[[ -e $done_file ]] && exit 0
-date -Is > "$done_file"
+popups_file="$here/.setup-popups"
+if [[ ${1:-} == --force ]]; then
+  rm -f "$done_file" "$popups_file"
+  force=1
+else
+  force=0
+fi
 
-omarchy plugin disable omarchy.dock >/dev/null 2>&1 || true
+if [[ ! -e $done_file ]]; then
+  date -Is > "$done_file"
 
-link="$HOME/.config/omarchy/plugins/jake.notifications"
-if [[ -L $link || ! -e $link ]]; then
-  ln -sfn "$here/notifications" "$link"
-  omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
-  for _ in $(seq 40); do
-    omarchy-plugin-list --json 2>/dev/null | jq -e 'any(.[]; .id == "jake.notifications")' >/dev/null && break
-    sleep 0.05
-  done
-  omarchy plugin enable jake.notifications >/dev/null 2>&1 || true
+  omarchy plugin disable omarchy.dock >/dev/null 2>&1 || true
+
+  link="$HOME/.config/omarchy/plugins/jake.notifications"
+  if [[ -L $link || ! -e $link ]]; then
+    ln -sfn "$here/notifications" "$link"
+    omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+    for _ in $(seq 40); do
+      omarchy-plugin-list --json 2>/dev/null | jq -e 'any(.[]; .id == "jake.notifications")' >/dev/null && break
+      sleep 0.05
+    done
+    omarchy plugin enable jake.notifications >/dev/null 2>&1 || true
+  fi
 fi
 
 # Omarchy's pop-ups are drawn at the bottom of the sidebar too: each folder is
 # a clone of the Omarchy plugin, linked in as jake.<name>. The original goes off
 # first (only one polkit agent can be registered, and the osd IPC is shared).
+# A pop-up already linked in, from before .setup-popups existed, is only
+# remembered: it was set up then, and may have been put back since.
 for name in polkit clipboard emojis image-picker reminders osd; do
+  grep -qx "$name" "$popups_file" 2>/dev/null && continue
   link="$HOME/.config/omarchy/plugins/jake.$name"
+  if (( ! force )) && [[ -L $link ]]; then
+    echo "$name" >> "$popups_file"
+    continue
+  fi
   [[ -L $link || ! -e $link ]] || continue
   ln -sfn "$here/$name" "$link"
   omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
@@ -68,5 +88,5 @@ for name in polkit clipboard emojis image-picker reminders osd; do
   done
   omarchy plugin disable "omarchy.$name" >/dev/null 2>&1 || true
   omarchy plugin enable "jake.$name" >/dev/null 2>&1 || true
+  echo "$name" >> "$popups_file"
 done
-
