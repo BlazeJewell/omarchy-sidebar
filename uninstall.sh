@@ -14,7 +14,7 @@ for name in polkit clipboard emojis image-picker reminders osd; do
   omarchy plugin enable "omarchy.$name" >/dev/null 2>&1 || true
   rm -f "$HOME/.config/omarchy/plugins/jake.$name"
 done
-for name in audio-meter steam; do
+for name in audio-meter steam discord; do
   omarchy plugin disable "jake.$name" >/dev/null 2>&1 || true
   [[ -L $HOME/.config/omarchy/plugins/jake.$name ]] && rm -f "$HOME/.config/omarchy/plugins/jake.$name"
 done
