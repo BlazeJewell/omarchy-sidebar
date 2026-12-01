@@ -203,6 +203,7 @@ hidden icons, profiles. Display scale and refresh rate stay per machine.
 | `audio-meter/` | mic in and sound out as a live level meter, as vertical bars, horizontal rows or one split line (linked in as the `jake.audio-meter` plugin; add it as a section in the editor). See its own README |
 | `steam/` | Steam friends online, wishlist games on sale, recently played games and playtime, one view per section (linked in as the `jake.steam` plugin; add it as a section in the editor). See its own README |
 | `layout/` | the saved sidebar layout synced between machines |
+| `GridModel.js` | the sections' grid: packing them into columns and rows, *+ Add section*'s free spot, and migrating settings from before the grid (`node test/grid.test.js` tests it) |
 | `MenuModel.js` | copy of Omarchy's own menu model (`/usr/share/omarchy/shell/plugins/menu/MenuModel.js`); plugins may not contain symlinks, so re-copy it if Omarchy changes it |
 
 ## Report a bug

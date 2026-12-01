@@ -16,8 +16,12 @@
     "notifications"
   ],
   "w:omarchy.agents": {
-    "maxH": 200,
     "fit": "squeeze",
-    "title": false
+    "title": false,
+    "colSpan": 2,
+    "rowSpan": 11
+  },
+  "grid": {
+    "cols": 2
   }
 }
