@@ -205,6 +205,7 @@ hidden icons, profiles. Display scale and refresh rate stay per machine.
 | `screen-time/` | today's screen time as a ring toward a daily goal, with system uptime under it (linked in as the `jake.screen-time` plugin; add it as a section in the editor). See its own README |
 | `discord/` | who's in a Discord server's voice channels, and who's muted or deafened, from the server's public widget (linked in as the `jake.discord` plugin; add it as a section once per server). See its own README |
 | `layout/` | the saved sidebar layout synced between machines |
+| `GridModel.js` | the sections' grid: packing them into columns and rows, *+ Add section*'s free spot, and migrating settings from before the grid (`node test/grid.test.js` tests it) |
 | `MenuModel.js` | copy of Omarchy's own menu model (`/usr/share/omarchy/shell/plugins/menu/MenuModel.js`); plugins may not contain symlinks, so re-copy it if Omarchy changes it |
 
 ## Report a bug
