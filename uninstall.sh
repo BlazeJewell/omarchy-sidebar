@@ -18,7 +18,7 @@ for name in audio-meter steam; do
   omarchy plugin disable "jake.$name" >/dev/null 2>&1 || true
   [[ -L $HOME/.config/omarchy/plugins/jake.$name ]] && rm -f "$HOME/.config/omarchy/plugins/jake.$name"
 done
-rm -f "$DEST/.setup-done"   # so using the sidebar again sets it up again
+rm -f "$DEST/.setup-done" "$DEST/.setup-popups"   # so using the sidebar again sets it up again
 bash "$DEST/hypr-link.sh" --remove
 if [[ ${1:-} == --purge ]]; then
   rm -f "$HOME"/.config/omarchy/sidebar-*.json
