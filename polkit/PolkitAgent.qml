@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Polkit
@@ -33,6 +34,9 @@ Item {
   property bool responseVisible: false
   property bool failed: false
   property bool errorFlash: false
+  // jake.sidebar: the red from a wrong password stays until you type again
+  // (errorFlash itself is only the short shake / read-only window).
+  property bool errorShown: false
   // pam_fprintd appears in the polkit PAM stack (a sensor is enrolled).
   property bool fingerprintConfigured: false
   // Lid shut right now — the reader is physically unreachable, so we fall back
@@ -73,6 +77,7 @@ Item {
     responseVisible = false
     failed = false
     errorFlash = false
+    errorShown = false
     submitted = false
     passwordInput.text = ""
   }
@@ -95,10 +100,12 @@ Item {
     closeTimer.stop()
     closing = false
     submitted = false
+    errorShown = false
     passwordInput.text = ""
     refreshLidState()
     syncFromFlow()
     Qt.callLater(refocus)
+    playAttention()
   }
 
   function refocus() {
@@ -114,6 +121,7 @@ Item {
     if (!flow || !flow.isResponseRequired) return
     submitted = true
     errorFlash = false
+    errorShown = false
     flow.submit(passwordInput.text)
     passwordInput.text = ""
     keyCatcher.forceActiveFocus()
@@ -131,6 +139,7 @@ Item {
   function triggerFailureFeedback() {
     submitted = false
     errorFlash = true
+    errorShown = true
     passwordInput.text = ""
     errorTimer.restart()
     shakeAnimation.restart()
@@ -159,6 +168,21 @@ Item {
     NumberAnimation { target: root; property: "shakeOffset"; to: -8; duration: Style.duration(35); easing.type: Easing.OutQuad }
     NumberAnimation { target: root; property: "shakeOffset"; to: 8; duration: Style.duration(50); easing.type: Easing.InOutQuad }
     NumberAnimation { target: root; property: "shakeOffset"; to: 0; duration: Style.duration(55); easing.type: Easing.OutQuad }
+  }
+
+  // jake.sidebar: a short accent glow as the card arrives (3 × 0.9 s), then it
+  // stays still. Skipped entirely when animations are off.
+  property real glowStrength: 0
+  function playAttention() {
+    glowAnimation.stop()
+    glowStrength = 0
+    if (Style.duration(450) > 0) glowAnimation.start()
+  }
+  SequentialAnimation {
+    id: glowAnimation
+    loops: 3
+    NumberAnimation { target: root; property: "glowStrength"; to: 1; duration: Style.duration(450); easing.type: Easing.InOutSine }
+    NumberAnimation { target: root; property: "glowStrength"; to: 0; duration: Style.duration(450); easing.type: Easing.InOutSine }
   }
   FileView {
     path: "/etc/pam.d/polkit-1"
@@ -221,9 +245,11 @@ Item {
     }
   }
 
-  // jake.sidebar: the prompt is a card at the bottom of the sidebar, not a
-  // dialog in the middle of a dimmed screen. With no sidebar on the left it sits in the
-  // middle of the screen, still without the dimming.
+  // jake.sidebar: the prompt is a card at the top of the sidebar, not a dialog
+  // in the middle of a fully dimmed screen. It gets an accent-tinted fill, a 2px
+  // accent border and a glow so it's hard to miss, and the screen gets a light
+  // dim that clicks still pass through. With no sidebar on the left it sits in
+  // the middle of the screen with the same look.
   property var shell: null
   readonly property var barRef: shell && shell.bar ? shell.bar : null
   readonly property int panelInset: 10
@@ -231,6 +257,13 @@ Item {
   readonly property bool inPanel: barRef !== null && String(barRef.position || "") === "left" && panelWidth > 0 && !barRef.barHidden
   readonly property color panelText: Commons.Color.bar.text
   readonly property color errorText: Commons.Color.polkit.textError
+  // The theme colour the card is drawn in right now: accent, or red after a
+  // wrong password.
+  readonly property color cardTone: errorShown ? errorText : accent
+  // Opaque panel fill washed with that tone, so it stands out from the sidebar.
+  readonly property color panelFill: Qt.rgba(Commons.Color.bar.background.r, Commons.Color.bar.background.g, Commons.Color.bar.background.b, 1)
+  readonly property color cardFill: Qt.tint(panelFill, Util.alpha(cardTone, 0.14))
+  readonly property int cardBorder: Math.max(2, Style.space(2))
 
   PanelWindow {
     id: panel
@@ -248,17 +281,45 @@ Item {
     // Only the card takes the pointer; the rest of the screen stays usable.
     mask: Region { item: card }
 
+    // A light dim over the whole screen (far short of Omarchy's scrim). It is
+    // outside the mask, so clicks still reach the windows underneath.
+    Rectangle {
+      anchors.fill: parent
+      color: Qt.rgba(root.scrim.r, root.scrim.g, root.scrim.b, 0.18)
+      opacity: 1 - card.slide
+    }
+
+    // The attention glow: an accent halo behind the card, faded in and out by
+    // root.glowStrength. The card is opaque, so only the halo shows.
+    Rectangle {
+      anchors.fill: card
+      radius: card.radius
+      color: root.cardTone
+      visible: opacity > 0
+      opacity: root.glowStrength * (1 - card.slide)
+      layer.enabled: visible
+      layer.effect: MultiEffect {
+        shadowEnabled: true
+        shadowColor: root.cardTone
+        shadowBlur: 1.0
+        blurMax: 32
+        shadowScale: 1.04
+        shadowHorizontalOffset: 0
+        shadowVerticalOffset: 0
+      }
+    }
+
     Rectangle {
       id: card
-      readonly property int w: root.inPanel ? root.panelWidth - root.panelInset * 2 : Style.space(340)
+      readonly property int w: root.inPanel ? root.panelWidth - root.panelInset * 2 : Style.space(300)
       width: w
       height: col.implicitHeight + root.contentMargin * 2
       x: (root.inPanel ? root.panelInset : (panel.width - w) / 2) + root.shakeOffset - slide * (w + root.panelInset * 2)
-      y: root.inPanel ? panel.height - 44 - height : Math.round((panel.height - height) / 2)
+      y: root.inPanel ? root.panelInset : Math.round((panel.height - height) / 2)
       radius: Style.cornerRadius
-      color: Commons.Color.bar.background
-      border.width: 1
-      border.color: root.errorFlash ? root.errorText : root.accent
+      color: root.cardFill
+      border.width: root.cardBorder
+      border.color: root.cardTone
 
       // Slides in from the left edge like the notifications.
       property real slide: root.polkitVisible ? 0 : 1
@@ -289,21 +350,33 @@ Item {
         width: card.width - root.contentMargin * 2
         spacing: Style.space(10)
 
+        // The title is a size up from the body text and shrinks (never wraps)
+        // if a translation would overflow the column.
         Row {
+          width: parent.width
           spacing: Style.space(8)
           Text {
+            id: titleIcon
+            anchors.verticalCenter: parent.verticalCenter
             text: ""
-            color: root.errorFlash ? root.errorText : root.accent
+            color: root.cardTone
             font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
+            font.pixelSize: Style.font.body
           }
           Text {
+            id: titleText
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - titleIcon.width - parent.spacing
             textFormat: Text.PlainText
             text: I18n.t("polkit.authenticationNeeded")
             color: root.panelText
             font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
+            font.pixelSize: Style.font.body
             font.bold: true
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: Style.font.bodySmall
+            maximumLineCount: 1
+            elide: Text.ElideRight
           }
         }
 
@@ -328,15 +401,15 @@ Item {
           spacing: Style.space(10)
           Text {
             text: "󰈷"
-            color: root.errorFlash ? root.errorText : root.accent
+            color: root.cardTone
             font.family: root.fontFamily
             font.pixelSize: Style.font.iconLarge
           }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: root.errorFlash ? I18n.t("polkit.wrong") : I18n.t("polkit.touchSensor", "Touch the sensor")
-            color: root.errorFlash ? root.errorText : root.panelText
+            text: root.errorShown ? I18n.t("polkit.wrong") : I18n.t("polkit.touchSensor", "Touch the sensor")
+            color: root.errorShown ? root.errorText : root.panelText
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
           }
@@ -346,11 +419,11 @@ Item {
           visible: !root.fingerprintMode
           width: parent.width
           height: Math.max(Style.space(36), Style.spacing.controlHeight)
-          radius: Math.min(4, Style.cornerRadius)
+          radius: Math.min(5, Style.cornerRadius)
           color: "transparent"
-          border.width: 1
-          border.color: root.errorFlash ? root.errorText
-            : passwordInput.activeFocus ? Qt.rgba(root.panelText.r, root.panelText.g, root.panelText.b, 0.6)
+          border.width: root.cardBorder
+          border.color: root.errorShown ? root.errorText
+            : passwordInput.activeFocus ? root.accent
             : Qt.rgba(root.panelText.r, root.panelText.g, root.panelText.b, 0.25)
 
           TextInput {
@@ -372,6 +445,8 @@ Item {
             readOnly: root.submitted || root.errorFlash
             enabled: root.dialogVisible
             onAccepted: root.submitResponse()
+            // The first keystroke after a wrong password clears the red.
+            onTextChanged: if (text.length > 0) root.errorShown = false
             Keys.onPressed: function(event) {
               if (event.key === Qt.Key_Escape) {
                 root.cancelRequest()
@@ -384,9 +459,9 @@ Item {
             textFormat: Text.PlainText
             anchors.fill: passwordInput
             verticalAlignment: Text.AlignVCenter
-            text: root.errorFlash ? I18n.t("polkit.wrong") : (root.submitted ? I18n.t("polkit.checking") : I18n.t("polkit.enterPassword"))
-            color: root.errorFlash ? root.errorText : root.panelText
-            opacity: root.errorFlash ? 1 : 0.4
+            text: root.errorShown ? I18n.t("polkit.wrong") : (root.submitted ? I18n.t("polkit.checking") : I18n.t("polkit.enterPassword"))
+            color: root.errorShown ? root.errorText : root.panelText
+            opacity: root.errorShown ? 1 : 0.4
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
             elide: Text.ElideRight
