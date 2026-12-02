@@ -178,8 +178,9 @@ outside the control.
 
 ### Section order
 
-Sections stack top to bottom in one column with **14 px** between them. The
-default order goes from glance to act:
+Sections sit on a grid in the main column (everything between the top inset
+and the bottom row), top to bottom in `order`, with **14 px** between them
+across and down. The default order goes from glance to act:
 
 1. **clock** — the time (Display type) and the date (dim)
 2. **system** — CPU, memory, disk, GPU and temperature as figures, plus network rates
@@ -191,18 +192,52 @@ default order goes from glance to act:
    on the right (*Edit sidebar › Bottom row › Right side*); pinned to the bottom edge
 8. **media / notifications** — appear when there's something to show
 
-The order, visibility and per-section options live in
-`~/.config/omarchy/sidebar-settings.json` (`order`, `extras`, per-section keys)
-and are edited in place with *Edit sidebar*.
+The order, visibility, places and per-section options live in
+`~/.config/omarchy/sidebar-settings.json` (`order`, `extras`, `grid`,
+per-section keys) and are edited in place with *Edit sidebar*.
 
 Rules:
+- **The grid.** The main column is **2 columns** wide with **20 px row units**
+  by default; the 14 px section gap is the gutter between cells, across and
+  down. *Edit sidebar › Sidebar › Grid* sets 1–4 columns (`grid.cols`) and can
+  split the column's height into a number of rows instead (`grid.rows`). A
+  section *n* rows tall is drawn *n* × unit − 14 px, so its gutter is part of
+  its rows and cells line up across columns. The helpers are in `GridModel.js`
+  (tested by `node test/grid.test.js`).
+- **A section's place.** Each section saves `col` (0 to columns − 1), `colSpan`
+  (1 to columns; all of them if unset) and, once given a height, `rowSpan`.
+  Sections are placed in `order`, each in its own columns, in the first rows
+  that are free without going back before the section ahead of it, so the
+  column still reads top to bottom, left to right. Nothing overlaps.
+- **Side by side.** Two one-column sections in columns 0 and 1 of the same row
+  sit side by side, each half the width minus the gutter. Their content reflows
+  to that width, following the section's `fit` (`squeeze` / `shrink`). A widget
+  that can't go that narrow says so with `sidebarMinWidth` (px); *+ Add section*
+  then gives it the full width.
+- **Height.** Without a `rowSpan` a section fits its content, rounded up to
+  whole rows. A `rowSpan` (set by dragging its bottom edge, or *Height › set*)
+  is always that tall and scrolls whatever doesn't fit inside the section.
 - **Only one section flexes.** The app list takes the leftover height and
-  scrolls. Every other section (widgets included) has a **Height** set in
-  *Edit sidebar*: *fit content* (the default), *up to* N px, or *fixed* N px.
-  The last two scroll whatever doesn't fit, inside the section. The bottom row
-  is always one fixed row.
-- **Sections are full-width.** No side-by-side sections. Inside a section, a row
-  may split into columns (e.g. stats, network down/up).
+  scrolls. It always spans every column and has no row handle. The **bottom
+  row** stays pinned to the bottom edge, full width, one fixed row.
+- **Narrow panels stack.** Below 260 px (or when a column would be under 56 px)
+  sections show full width, stacked in `order`, without changing what's saved;
+  widening the panel brings the columns back.
+- **Arranging.** In *Edit sidebar* each section has a handle on its bottom edge
+  (rows) and its inner side edge (columns: the right edge, or the left one for a
+  section ending in the last column). Handles snap to whole cells, with a live
+  outline and a *columns × rows* badge, and save on release. Dragging a
+  section's body moves it: the blue dashed cell is where it lands, and the
+  others move aside. Dropped on a section as wide as it, the two trade places.
+  *+ Add section* puts the new section in the first free spot that fits its
+  content (half width if it can), tagged **NEW** until the next edit. *Undo*
+  and *Cancel* take any of it back. Inside a section, a row may still split into
+  columns of its own (e.g. stats, network down/up).
+- **Settings from before the grid** are migrated as they load: every section
+  spans both columns (an old part-width `span` of half or less becomes one
+  column), a *fixed* or *up to* height becomes the `rowSpan` that's at least as
+  tall (at most 19 px taller), *fit content* stays content-fit, and the old
+  `height` / `heightPx` / `maxH` / `span` keys are no longer written.
 - **A section has no title by default.** Its content is its title, e.g. the
   time or the app list. Widgets may show a caption (`title: true`).
 - **What a widget can tell the sidebar.** A plugin's panel shown as a section
@@ -457,8 +492,9 @@ Before adding a section, setting or overlay:
       are declared once at the top, with no `Qt.rgba` or colour anywhere else.
 - [ ] Settings are editable where they're shown, with no detail page and no
       "more ›" link for something that fits in the section.
-- [ ] Only the app list flexes. Anything else fits its content, or has an
-      *up to* / *fixed* height and scrolls inside.
+- [ ] Only the app list flexes. Anything else sits on the grid: it fits its
+      content in whole rows, or has a set rowSpan and scrolls inside. It
+      reflows to half width (or says `sidebarMinWidth`).
 - [ ] Polling or scanning runs only while the thing is visible.
 - [ ] Motion uses `Style.duration` and comes from or goes to the panel.
 - [ ] Outside text uses `Text.PlainText` and elides.

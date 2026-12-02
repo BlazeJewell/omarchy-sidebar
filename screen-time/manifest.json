@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "id": "jake.screen-time",
+  "name": "Screen time",
+  "version": "0.1.0",
+  "author": "jake",
+  "license": "MIT",
+  "description": "Today's screen time as a ring that fills toward a daily goal, with how long the system has been up.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Screen time",
+    "description": "Today's screen time as a ring toward a daily goal, with uptime.",
+    "category": "System",
+    "aliases": [
+      "uptime",
+      "screen time",
+      "usage",
+      "screentime",
+      "ring"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "goal": 4,
+      "showUptime": true,
+      "size": 100
+    },
+    "schema": [
+      {
+        "key": "goal",
+        "type": "integer",
+        "label": "Daily goal",
+        "description": "Hours of screen time a day. The ring is full when you reach it.",
+        "min": 1,
+        "max": 16,
+        "step": 1,
+        "defaultValue": 4
+      },
+      {
+        "key": "showUptime",
+        "type": "boolean",
+        "label": "Show uptime",
+        "defaultValue": true
+      },
+      {
+        "key": "size",
+        "type": "integer",
+        "label": "Ring size",
+        "description": "The ring's diameter, in pixels.",
+        "min": 60,
+        "max": 200,
+        "step": 10,
+        "defaultValue": 100
+      }
+    ]
+  }
+}
