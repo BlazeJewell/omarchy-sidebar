@@ -1,0 +1,81 @@
+{"t":"21:08:36.495","src":"click","ctl":"sidebar @169,298"}
+{"t":"21:08:36.917","src":"hypr","ev":"changefloatingmode","d":"555dbc0757c0,1"}
+{"t":"21:08:36.917","src":"hypr","ev":"movewindow","d":"555dbd6cd630,1"}
+{"t":"21:08:36.919","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"21:08:36.962","src":"hypr","ev":"movewindow","d":"555dbc0757c0,special:minimized"}
+{"t":"21:08:37.374","src":"hypr","ev":"changefloatingmode","d":"555dbd6cd630,0"}
+{"t":"21:08:40.582","src":"click","ctl":"sidebar @106,156"}
+{"t":"21:08:40.741","src":"hypr","ev":"changefloatingmode","d":"555dbd6cd630,1"}
+{"t":"21:08:40.894","src":"hypr","ev":"movewindow","d":"555dbbe072f0,1"}
+{"t":"21:08:40.896","src":"hypr","ev":"activewindow","d":"firefox"}
+{"t":"21:08:41.109","src":"hypr","ev":"movewindow","d":"555dbd6cd630,special:minimized"}
+{"t":"21:08:41.488","src":"hypr","ev":"changefloatingmode","d":"555dbbe072f0,0"}
+{"t":"21:08:45.223","src":"hypr","ev":"activewindow","d":"firefox"}
+{"t":"21:08:47.536","src":"hypr","ev":"activewindow","d":"firefox"}
+{"t":"21:08:47.726","src":"hypr","ev":"activewindow","d":"firefox"}
+{"t":"21:09:21.928","src":"click","ctl":"sidebar @132,295"}
+{"t":"21:09:22.009","src":"hypr","ev":"changefloatingmode","d":"555dbbe072f0,1"}
+{"t":"21:09:22.084","src":"hypr","ev":"movewindow","d":"555dbd6cd630,1"}
+{"t":"21:09:22.085","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"21:09:22.232","src":"hypr","ev":"movewindow","d":"555dbbe072f0,special:minimized"}
+{"t":"21:09:22.576","src":"hypr","ev":"changefloatingmode","d":"555dbd6cd630,0"}
+{"t":"21:09:41.176","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"21:09:42.129","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"21:09:43.126","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"21:09:44.096","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"21:09:44.516","src":"click","ctl":"sidebar @123,257"}
+{"t":"21:09:44.666","src":"hypr","ev":"changefloatingmode","d":"555dbd6cd630,1"}
+{"t":"21:09:44.806","src":"hypr","ev":"movewindow","d":"555dbd6bbe70,1"}
+{"t":"21:09:44.809","src":"hypr","ev":"activewindow","d":"chrome-discord.com__channels_@me-Default"}
+{"t":"21:09:44.967","src":"hypr","ev":"movewindow","d":"555dbd6cd630,special:minimized"}
+{"t":"21:09:45.293","src":"hypr","ev":"changefloatingmode","d":"555dbd6bbe70,0"}
+{"t":"21:09:46.568","src":"click","ctl":"sidebar @80,183"}
+{"t":"21:09:46.735","src":"hypr","ev":"changefloatingmode","d":"555dbd6bbe70,1"}
+{"t":"21:09:46.890","src":"hypr","ev":"movewindow","d":"555dbc0757c0,1"}
+{"t":"21:09:46.894","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"21:09:46.987","src":"hypr","ev":"movewindow","d":"555dbd6bbe70,special:minimized"}
+{"t":"21:09:47.400","src":"hypr","ev":"changefloatingmode","d":"555dbc0757c0,0"}
+{"t":"21:09:50.341","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"21:09:53.728","src":"click","ctl":"sidebar @126,328"}
+{"t":"21:09:53.899","src":"hypr","ev":"changefloatingmode","d":"555dbc0757c0,1"}
+{"t":"21:09:53.900","src":"hypr","ev":"activewindow","d":"foot"}
+{"t":"21:09:53.902","src":"hypr","ev":"workspace","d":"2"}
+{"t":"21:09:53.903","src":"hypr","ev":"activewindow","d":"foot"}
+{"t":"21:09:54.148","src":"hypr","ev":"movewindow","d":"555dbc0757c0,special:minimized"}
+{"t":"21:09:55.493","src":"click","ctl":"sidebar @127,290"}
+{"t":"21:09:55.637","src":"hypr","ev":"changefloatingmode","d":"555dbbfc7830,1"}
+{"t":"21:09:55.801","src":"hypr","ev":"movewindow","d":"555dbd6cd630,2"}
+{"t":"21:09:55.806","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"21:09:55.905","src":"hypr","ev":"movewindow","d":"555dbbfc7830,special:minimized"}
+{"t":"21:09:56.338","src":"hypr","ev":"changefloatingmode","d":"555dbd6cd630,0"}
+{"t":"21:09:56.784","src":"hypr","ev":"activewindow","d":"org.omarchy.agent"}
+{"t":"21:09:57.408","src":"click","ctl":"sidebar @126,253"}
+{"t":"21:09:57.536","src":"hypr","ev":"changefloatingmode","d":"555dbd6cd630,1"}
+{"t":"21:09:57.628","src":"hypr","ev":"movewindow","d":"555dbd6bbe70,2"}
+{"t":"21:09:57.630","src":"hypr","ev":"activewindow","d":"chrome-discord.com__channels_@me-Default"}
+{"t":"21:09:57.747","src":"hypr","ev":"movewindow","d":"555dbd6cd630,special:minimized"}
+{"t":"21:09:58.111","src":"hypr","ev":"changefloatingmode","d":"555dbd6bbe70,0"}
+{"t":"21:09:59.354","src":"click","ctl":"sidebar @119,151"}
+{"t":"21:09:59.511","src":"hypr","ev":"changefloatingmode","d":"555dbd6bbe70,1"}
+{"t":"21:09:59.658","src":"hypr","ev":"movewindow","d":"555dbbe072f0,2"}
+{"t":"21:09:59.661","src":"hypr","ev":"activewindow","d":"firefox"}
+{"t":"21:09:59.754","src":"hypr","ev":"movewindow","d":"555dbd6bbe70,special:minimized"}
+{"t":"21:10:00.148","src":"hypr","ev":"changefloatingmode","d":"555dbbe072f0,0"}
+{"t":"21:10:04.982","src":"hypr","ev":"activewindow","d":"firefox"}
+{"t":"21:10:13.027","src":"click","ctl":"sidebar @145,177"}
+{"t":"21:10:13.229","src":"hypr","ev":"changefloatingmode","d":"555dbbe072f0,1"}
+{"t":"21:10:13.406","src":"hypr","ev":"movewindow","d":"555dbc0757c0,2"}
+{"t":"21:10:13.409","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"21:10:13.541","src":"hypr","ev":"movewindow","d":"555dbbe072f0,special:minimized"}
+{"t":"21:10:13.910","src":"hypr","ev":"changefloatingmode","d":"555dbc0757c0,0"}
+{"t":"21:10:15.878","src":"hypr","ev":"activewindow","d":""}
+{"t":"21:10:15.879","src":"hypr","ev":"workspace","d":"3"}
+{"t":"21:10:17.805","src":"click","ctl":"sidebar @200,191"}
+{"t":"21:10:17.957","src":"hypr","ev":"changefloatingmode","d":"555dbc0757c0,1"}
+{"t":"21:10:18.203","src":"hypr","ev":"movewindow","d":"555dbc0757c0,special:minimized"}
+{"t":"21:10:18.288","src":"hypr","ev":"workspace","d":"2"}
+{"t":"21:10:18.739","src":"click","ctl":"sidebar @200,191"}
+{"t":"21:10:18.871","src":"hypr","ev":"movewindow","d":"555dbc0757c0,2"}
+{"t":"21:10:18.872","src":"hypr","ev":"activewindow","d":"lanes"}
+{"t":"21:10:19.364","src":"hypr","ev":"changefloatingmode","d":"555dbc0757c0,0"}
+{"t":"21:10:30.352","src":"click","ctl":"bugreport"}
