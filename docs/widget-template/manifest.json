@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "jake.example",
+  "name": "Example",
+  "version": "0.1.0",
+  "author": "jake",
+  "license": "MIT",
+  "description": "A starter widget for jake.sidebar: memory in use as a figure with its unit and a bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Example",
+    "description": "Memory in use. Copy this folder to start a new widget.",
+    "category": "System",
+    "aliases": [
+      "template",
+      "starter"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "showBar": true,
+      "every": 2
+    },
+    "schema": [
+      {
+        "key": "showBar",
+        "type": "boolean",
+        "label": "Bar under the figure",
+        "defaultValue": true
+      },
+      {
+        "key": "every",
+        "type": "integer",
+        "label": "Refresh every",
+        "description": "Seconds between readings, while the section is on screen.",
+        "min": 1,
+        "max": 10,
+        "step": 1,
+        "defaultValue": 2
+      }
+    ]
+  }
+}
