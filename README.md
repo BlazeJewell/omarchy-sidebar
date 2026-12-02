@@ -169,6 +169,10 @@ picker, image picker (themes, wallpapers), reminder setup and the volume /
 brightness OSD. Each is a clone of the Omarchy plugin in its own folder, linked
 in as `jake.<name>` with the original turned off; changes are marked
 `jake.sidebar:`. Without a sidebar on the left they sit where Omarchy puts them.
+The password prompt is the exception: it sits at the top of the sidebar (or the
+middle of the screen without one) in an accent-tinted card that glows briefly
+as it opens, with a light dim over the rest of the screen that clicks still
+pass through.
 To put one back: `omarchy plugin disable jake.<name> && omarchy plugin enable omarchy.<name>`.
 
 Either way the sidebar starts with its default layout: the standard sections, and
