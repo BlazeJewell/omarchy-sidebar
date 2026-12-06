@@ -3632,7 +3632,15 @@ Item {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "jake-sidebar-overview"
-        WlrLayershell.keyboardFocus: win.overviewHere && root.overviewOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None   // on-demand, not exclusive: exclusive also blocks the pointer from the sidebar
+        WlrLayershell.keyboardFocus: !(win.overviewHere && root.overviewOpen) ? WlrKeyboardFocus.None
+                                     : overviewWin.grabbing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand   // on-demand, not exclusive: exclusive also blocks the pointer from the sidebar
+        // A game can hold on to the mouse (edge scrolling) while its window has the keyboard,
+        // and Hyprland then won't hand an on-demand overlay the keyboard as it opens: the
+        // mouse kept going to the game under the overview. Exclusive always takes the
+        // keyboard, which lets go of the game's hold; a moment later on-demand again, so
+        // the keyboard stays here and the pointer can reach the sidebar.
+        property bool grabbing: false
+        Timer { id: ovGrabTimer; interval: 150; onTriggered: overviewWin.grabbing = false }
 
         readonly property real p: root.ovProgress
         // dragging one preview onto another
@@ -3663,7 +3671,7 @@ Item {
         readonly property int rowsN: Math.max(1, Math.ceil(count / cols))
         onQueryChanged: sel = 0
         onWsFilterChanged: sel = 0
-        onVisibleChanged: if (visible) { query = ""; wsFilter = 0; sel = 0 }
+        onVisibleChanged: if (visible) { query = ""; wsFilter = 0; sel = 0; grabbing = true; ovGrabTimer.restart() } else grabbing = false
         function pickSelected() {
           var t = overviewWin.wins[overviewWin.sel]
           if (!t) return
