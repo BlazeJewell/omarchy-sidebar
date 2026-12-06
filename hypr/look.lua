@@ -50,9 +50,10 @@ if sidebar_string("lookScope", "windows") ~= "sidebar" then
   })
 end
 
--- Opening or switching to another app while one is fullscreen takes it out of
--- fullscreen instead of handing fullscreen to the new app (Omarchy's default),
--- so apps opened from the sidebar always come up at normal size.
+-- A window opening while another is fullscreen leaves the fullscreen one alone
+-- (0): hypr/solo.lua then hides that one whole, still fullscreen, and shows the
+-- new app at normal size. Taking it out of fullscreen (2) shrank it into a tile
+-- first, and games like CS2 render broken after being shrunk and grown back.
 hl.config({
-  misc = { on_focus_under_fullscreen = 2 },
+  misc = { on_focus_under_fullscreen = 0 },
 })

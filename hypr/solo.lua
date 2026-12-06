@@ -6,6 +6,8 @@
 -- size straight away and slides in from the left like every other window,
 -- instead of opening in a tile and then growing.
 --
+-- A fullscreen window there is hidden at once, still fullscreen (see below).
+--
 -- Left alone:
 --   * floating windows (dialogs, pickers)
 --   * a window whose app already has one showing there (Steam's chat or news
@@ -42,15 +44,50 @@ hl.on("window.open", function(window)
   local ws = window.workspace
   if not ws or not ws.id or ws.id < 1 then return end
 
-  local others = {}
+  local others, fulls = {}, {}
   for _, other in ipairs(hl.get_workspace_windows(ws.id) or {}) do
-    if other.address ~= window.address and not other.floating then
-      if other.class == window.class then return end
-      table.insert(others, other)
+    if other.address ~= window.address then
+      if (other.fullscreen or 0) > 0 then
+        if other.class == window.class then return end
+        table.insert(fulls, other)
+      elseif not other.floating then
+        if other.class == window.class then return end
+        table.insert(others, other)
+      end
     end
   end
-  if #others == 0 then return end
+  if #others == 0 and #fulls == 0 then return end
   if take_tile_next() then return end
+
+  -- A fullscreen window (a game, most often) is hidden straight away, still
+  -- fullscreen: its size never changes. Games like CS2 break when they are
+  -- shrunk and grown back (black models until a video setting is changed), so
+  -- no slide, no float. look.lua sets on_focus_under_fullscreen = 0 so Hyprland
+  -- doesn't take it out of fullscreen before this runs. restore.sh brings it
+  -- back still fullscreen.
+  if #fulls > 0 then
+    local warps_off = hl.get_config("cursor.no_warps")
+    hl.config({ cursor = { no_warps = true } })
+    for _, f in ipairs(fulls) do
+      local w = "address:" .. f.address
+      hl.dispatch(hl.dsp.window.set_prop({ prop = "no_anim", value = "1", window = w }))
+      hl.dispatch(hl.dsp.window.tag({ tag = "+omarchy-minimized-from-" .. ws.id, window = w }))
+      hl.dispatch(hl.dsp.window.move({ workspace = "special:minimized", follow = false, window = w }))
+    end
+    -- the new app gets focus, unless it opened on a workspace not on screen
+    -- (focusing it there would switch to it)
+    local active = hl.get_active_workspace()
+    if active and active.id == ws.id then
+      hl.dispatch(hl.dsp.focus({ window = "address:" .. window.address }))
+    end
+    hl.config({ cursor = { no_warps = warps_off == true } })
+    hl.timer(function()
+      for _, f in ipairs(fulls) do
+        hl.dispatch(hl.dsp.window.set_prop({ prop = "no_anim", value = "unset", window = "address:" .. f.address }))
+      end
+    end, { timeout = 50, type = "oneshot" })
+    if #others == 0 then return end
+  end
 
   -- Lift them out of the layout right away so the new window is placed full
   -- size, then slide them off to the left and hide them (minimize.sh).
